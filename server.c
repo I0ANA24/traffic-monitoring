@@ -7,11 +7,24 @@
 #include <stdio.h>
 #include <arpa/inet.h>
 #include <string.h>
+#include <sys/select.h>
 
 #define PORT 2728
+#define MAX_LINE 256
+#define BUF_SIZE (MAX_LINE + 1)
+
+struct client
+{
+  char buf[BUF_SIZE];
+  int len;
+};
+
+struct client clients[FD_SETSIZE];
 
 extern int errno;
-int sayHello(int fd);
+int handle_client(int fd);
+void process_line(int fd, char *line);
+int send_line(int fd, const char *text);
 
 char *conv_addr(struct sockaddr_in address)
 {
@@ -100,6 +113,7 @@ int main()
         nfds = client;
 
       FD_SET(client, &actfds);
+      clients[client].len = 0;
 
       printf("[server] S-a conectat clientul cu descriptorul %d, de la adresa %s.\n", client, conv_addr(from));
       fflush(stdout);
@@ -109,7 +123,7 @@ int main()
     {
       if (fd != sd && FD_ISSET(fd, &readfds))
       {
-        if (sayHello(fd) <= 0)
+        if (handle_client(fd) <= 0)
         {
           printf("[server] S-a deconectat clientul cu descriptorul %d.\n", fd);
           fflush(stdout);
@@ -121,36 +135,68 @@ int main()
   }
 }
 
-int sayHello(int fd)
+int handle_client(int fd)
 {
-  char msg[100];
-  char msgrasp[110];
+  struct client *c = &clients[fd];
   int bytes;
+  char *start;
+  char *nl;
+  int rest;
 
-  bytes = read(fd, msg, sizeof(msg) - 1);
-
+  bytes = read(fd, c->buf + c->len, BUF_SIZE - c->len);
   if (bytes < 0)
   {
-    perror("Eroare la read() de la client.\n");
+    perror("[server] Eroare la read() de la client.\n");
     return -1;
   }
-
   if (bytes == 0)
-  {
     return 0;
+
+  c->len += bytes;
+
+  start = c->buf;
+  while ((nl = memchr(start, '\n', c->buf + c->len - start)) != NULL)
+  {
+    *nl = '\0';
+    process_line(fd, start);
+    start = nl + 1;
   }
 
-  msg[bytes] = '\0';
-  printf("[server]Mesajul a fost receptionat...%s\n", msg);
+  rest = c->buf + c->len - start;
+  memmove(c->buf, start, rest);
+  c->len = rest;
 
-  snprintf(msgrasp, sizeof(msgrasp), "Hello %s", msg);
-  printf("[server]Trimitem mesajul inapoi...%s\n", msgrasp);
+  if (c->len == BUF_SIZE)
+  {
+    send_line(fd, "EROARE FORMAT mesaj prea lung");
+    c->len = 0;
+  }
 
-  if (write(fd, msgrasp, strlen(msgrasp)) < 0)
+  return bytes;
+}
+
+void process_line(int fd, char *line)
+{
+  char reply[BUF_SIZE];
+
+  printf("[server] Clientul %d a trimis: %s\n", fd, line);
+  fflush(stdout);
+
+  snprintf(reply, sizeof(reply), "ECHO %s", line);
+  send_line(fd, reply);
+}
+
+int send_line(int fd, const char *text)
+{
+  char out[MAX_LINE + 2]; /* text + '\n' + '\0' */
+
+  snprintf(out, sizeof(out), "%.*s\n", MAX_LINE, text);
+
+  if (write(fd, out, strlen(out)) < 0)
   {
     perror("[server] Eroare la write() catre client.\n");
     return -1;
   }
-
-  return bytes;
+  
+  return 0;
 }
