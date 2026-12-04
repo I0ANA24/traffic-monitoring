@@ -11,6 +11,7 @@
 #define PORT 2728
 
 extern int errno;
+int sayHello(int fd);
 
 char *conv_addr(struct sockaddr_in address)
 {
@@ -67,9 +68,6 @@ int main()
   FD_ZERO(&actfds);
   FD_SET(sd, &actfds);
 
-  tv.tv_sec = 1;
-  tv.tv_usec = 0;
-
   nfds = sd;
 
   printf("[server] Asteptam la portul %d...\n", PORT);
@@ -79,7 +77,7 @@ int main()
   {
     bcopy((char *)&actfds, (char *)&readfds, sizeof(readfds));
 
-    if (select(nfds + 1, &readfds, NULL, NULL, &tv) < 0)
+    if (select(nfds + 1, &readfds, NULL, NULL, NULL) < 0)
     {
       perror("[server] Eroare la select().\n");
       return errno;
@@ -111,7 +109,7 @@ int main()
     {
       if (fd != sd && FD_ISSET(fd, &readfds))
       {
-        if (sayHello(fd))
+        if (sayHello(fd) <= 0)
         {
           printf("[server] S-a deconectat clientul cu descriptorul %d.\n", fd);
           fflush(stdout);
@@ -125,29 +123,33 @@ int main()
 
 int sayHello(int fd)
 {
-  char buffer[100];
-  int bytes;
   char msg[100];
-  char msgrasp[100] = " ";
+  char msgrasp[110];
+  int bytes;
 
-  bytes = read(fd, msg, sizeof(buffer));
+  bytes = read(fd, msg, sizeof(msg) - 1);
+
   if (bytes < 0)
   {
     perror("Eroare la read() de la client.\n");
+    return -1;
+  }
+
+  if (bytes == 0)
+  {
     return 0;
   }
+
+  msg[bytes] = '\0';
   printf("[server]Mesajul a fost receptionat...%s\n", msg);
 
-  bzero(msgrasp, 100);
-  strcat(msgrasp, "Hello ");
-  strcat(msgrasp, msg);
-
+  snprintf(msgrasp, sizeof(msgrasp), "Hello %s", msg);
   printf("[server]Trimitem mesajul inapoi...%s\n", msgrasp);
 
-  if (bytes && write(fd, msgrasp, bytes) < 0)
+  if (write(fd, msgrasp, strlen(msgrasp)) < 0)
   {
     perror("[server] Eroare la write() catre client.\n");
-    return 0;
+    return -1;
   }
 
   return bytes;
