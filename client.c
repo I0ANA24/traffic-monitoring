@@ -1,5 +1,6 @@
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/select.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <stdio.h>
@@ -7,11 +8,18 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "line_io.h"
+
 static int connect_to_server(const char *ip, int port);
 
 int main(int argc, char *argv[])
 {
   int sd;
+  fd_set read_fds;
+  struct line_buffer keyboard; // ce a scris utilizatorul si inca nu am trimis
+  char line[LINE_BUFFER_SIZE];
+  ssize_t bytes_read;
+  enum line_status status;
 
   if (argc != 3)
   {
@@ -25,6 +33,38 @@ int main(int argc, char *argv[])
 
   printf("[client] Conectat la server.\n");
   fflush(stdout);
+
+  line_buffer_init(&keyboard);
+
+  while (1)
+  {
+    FD_ZERO(&read_fds);
+    FD_SET(0, &read_fds); // descriptorul pentru tastatura
+
+    if (select(sd + 1, &read_fds, NULL, NULL, NULL) < 0)
+    {
+      perror("[client] Eroare la select()");
+      break;
+    }
+
+    if (FD_ISSET(0, &read_fds)) // utilizatorul a scris ceva
+    {
+      bytes_read = line_buffer_read_from(&keyboard, 0);
+      if (bytes_read <= 0) 
+        break;
+
+      while ((status = line_buffer_pop_line(&keyboard, line, sizeof(line))) != LINE_INCOMPLETE)
+      {
+        if (status == LINE_TOO_LONG)
+        {
+          printf("[client] Mesajul e prea lung, nu l-am trimis.\n");
+          fflush(stdout);
+        }
+        else
+          send_line(sd, line);
+      }
+    }
+  }
 
   close(sd);
   return 0;
