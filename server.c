@@ -1,202 +1,183 @@
 #include <sys/types.h>
 #include <sys/socket.h>
-#include <sys/time.h>
-#include <netinet/in.h>
-#include <unistd.h>
-#include <errno.h>
-#include <stdio.h>
-#include <arpa/inet.h>
-#include <string.h>
 #include <sys/select.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
-#define PORT 2728
-#define MAX_LINE 256
-#define BUF_SIZE (MAX_LINE + 1)
+#include "protocol.h"
+#include "line_io.h"
+
+#define LISTEN_BACKLOG 5
 
 struct client
 {
-  char buf[BUF_SIZE];
-  int len;
+  struct line_buffer incoming;
 };
 
-struct client clients[FD_SETSIZE];
+static int listen_fd;
+static fd_set watched_fds;
+static int max_fd;
+static struct client clients[FD_SETSIZE]; // clients[fd] = clientul cu descriptorul fd
 
-extern int errno;
-int handle_client(int fd);
-void process_line(int fd, char *line);
-int send_line(int fd, const char *text);
+static int create_listen_socket(uint16_t port);
+static void accept_new_client(void);
+static void disconnect_client(int fd);
+static bool read_from_client(int fd);
+static void process_client_line(int fd, const char *line);
 
-char *conv_addr(struct sockaddr_in address)
+int main(void)
 {
-  static char str[25];
-  char port[7];
-
-  strcpy(str, inet_ntoa(address.sin_addr));
-
-  bzero(port, 7);
-  sprintf(port, ":%d", ntohs(address.sin_port));
-  strcat(str, port);
-  return (str);
-}
-
-int main()
-{
-  struct sockaddr_in server;
-  struct sockaddr_in from;
-  fd_set readfds;
-  fd_set actfds;
-  struct timeval tv;
-  int sd, client;
-  int optval = 1;
+  fd_set ready_fds;
   int fd;
-  int nfds;
-  int len;
 
-  if ((sd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
-  {
-    perror("[server] Eroare la socket().\n");
-    return errno;
-  }
+  // write() intoarce -1 daca clientul s-a inchis
+  signal(SIGPIPE, SIG_IGN);
 
-  setsockopt(sd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval));
+  listen_fd = create_listen_socket(SERVER_PORT);
 
-  bzero(&server, sizeof(server));
+  FD_ZERO(&watched_fds);
+  FD_SET(listen_fd, &watched_fds);
+  max_fd = listen_fd;
 
-  server.sin_family = AF_INET;
-  server.sin_addr.s_addr = htonl(INADDR_ANY);
-  server.sin_port = htons(PORT);
-
-  if (bind(sd, (struct sockaddr *)&server, sizeof(struct sockaddr)) == -1)
-  {
-    perror("[server] Eroare la bind().\n");
-    return errno;
-  }
-
-  if (listen(sd, 5) == -1)
-  {
-    perror("[server] Eroare la listen().\n");
-    return errno;
-  }
-
-  FD_ZERO(&actfds);
-  FD_SET(sd, &actfds);
-
-  nfds = sd;
-
-  printf("[server] Asteptam la portul %d...\n", PORT);
+  printf("[server] Asteptam la portul %d...\n", SERVER_PORT);
   fflush(stdout);
 
-  while (1)
+  while (true)
   {
-    bcopy((char *)&actfds, (char *)&readfds, sizeof(readfds));
+    ready_fds = watched_fds; // copie pentru select()
 
-    if (select(nfds + 1, &readfds, NULL, NULL, NULL) < 0)
+    if (select(max_fd + 1, &ready_fds, NULL, NULL, NULL) < 0)
     {
-      perror("[server] Eroare la select().\n");
-      return errno;
+      perror("[server] Eroare la select()");
+      return 1;
     }
 
-    if (FD_ISSET(sd, &readfds))
+    if (FD_ISSET(listen_fd, &ready_fds)) // ajunge un nou client
+      accept_new_client();
+
+    for (fd = 0; fd <= max_fd; fd++)
     {
-      len = sizeof(from);
-      bzero(&from, sizeof(from));
-
-      client = accept(sd, (struct sockaddr *)&from, &len);
-
-      if (client < 0)
+      if (fd != listen_fd && FD_ISSET(fd, &ready_fds)) // clientul are ceva de transmis
       {
-        perror("[server] Eroare la accept().\n");
-        continue;
-      }
-
-      if (nfds < client)
-        nfds = client;
-
-      FD_SET(client, &actfds);
-      clients[client].len = 0;
-
-      printf("[server] S-a conectat clientul cu descriptorul %d, de la adresa %s.\n", client, conv_addr(from));
-      fflush(stdout);
-    }
-
-    for (fd = 0; fd <= nfds; fd++)
-    {
-      if (fd != sd && FD_ISSET(fd, &readfds))
-      {
-        if (handle_client(fd) <= 0)
-        {
-          printf("[server] S-a deconectat clientul cu descriptorul %d.\n", fd);
-          fflush(stdout);
-          close(fd);
-          FD_CLR(fd, &actfds);
-        }
+        if (!read_from_client(fd))
+          disconnect_client(fd);
       }
     }
   }
 }
 
-int handle_client(int fd)
+// socket + bind + listen; intoarce descriptorul sau -1 la eroare
+static int create_listen_socket(uint16_t port)
 {
-  struct client *c = &clients[fd];
-  int bytes;
-  char *start;
-  char *nl;
-  int rest;
+  struct sockaddr_in server_addr;
+  int socket_fd;
+  int reuse_addr = 1;
 
-  bytes = read(fd, c->buf + c->len, BUF_SIZE - c->len);
-  if (bytes < 0)
+  if ((socket_fd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
   {
-    perror("[server] Eroare la read() de la client.\n");
+    perror("[server] Eroare la socket()");
     return -1;
   }
-  if (bytes == 0)
-    return 0;
 
-  c->len += bytes;
+  // permite repornirea serverului imediat pe acelasi port
+  setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &reuse_addr, sizeof(reuse_addr));
 
-  start = c->buf;
-  while ((nl = memchr(start, '\n', c->buf + c->len - start)) != NULL)
+  memset(&server_addr, 0, sizeof(server_addr));
+  server_addr.sin_family = AF_INET;
+  server_addr.sin_addr.s_addr = htonl(INADDR_ANY);
+  server_addr.sin_port = htons(port);
+
+  if (bind(socket_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) == -1)
   {
-    *nl = '\0';
-    process_line(fd, start);
-    start = nl + 1;
+    perror("[server] Eroare la bind()");
+    close(socket_fd);
+    return -1;
   }
 
-  rest = c->buf + c->len - start;
-  memmove(c->buf, start, rest);
-  c->len = rest;
-
-  if (c->len == BUF_SIZE)
+  if (listen(socket_fd, LISTEN_BACKLOG) == -1)
   {
-    send_line(fd, "EROARE FORMAT mesaj prea lung");
-    c->len = 0;
+    perror("[server] Eroare la listen()");
+    close(socket_fd);
+    return -1;
   }
 
-  return bytes;
+  return socket_fd;
 }
 
-void process_line(int fd, char *line)
+// accepta un client nou si il adauga in lista
+static void accept_new_client(void)
 {
-  char reply[BUF_SIZE];
+  struct sockaddr_in client_addr;
+  socklen_t client_addr_length = sizeof(client_addr);
+  int client_fd;
+
+  client_fd = accept(listen_fd, (struct sockaddr *)&client_addr, &client_addr_length);
+  if (client_fd < 0)
+  {
+    perror("[server] Eroare la accept()");
+    return;
+  }
+
+  FD_SET(client_fd, &watched_fds);
+  if (client_fd > max_fd)
+    max_fd = client_fd;
+  line_buffer_init(&clients[client_fd].incoming);
+
+  printf("[server] S-a conectat clientul %d, de la %s:%d.\n",
+         client_fd, inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
+  fflush(stdout);
+}
+
+static void disconnect_client(int fd)
+{
+  printf("[server] S-a deconectat clientul %d.\n", fd);
+  fflush(stdout);
+  close(fd);
+  FD_CLR(fd, &watched_fds);
+}
+
+// citeste ce a trimis clientul si proceseaza fiecare linie completa
+// intoarce true daca conexiunea ramane deschisa, false daca trebuie inchisa
+static bool read_from_client(int fd)
+{
+  struct line_buffer *incoming = &clients[fd].incoming;
+  char line[LINE_BUFFER_SIZE];
+  ssize_t bytes_read;
+  enum line_status status;
+
+  bytes_read = line_buffer_read_from(incoming, fd);
+  if (bytes_read < 0)
+  {
+    perror("[server] Eroare la read() de la client");
+    return false;
+  }
+  if (bytes_read == 0) // clientul a inchis conexiunea
+    return false;
+
+  while ((status = line_buffer_pop_line(incoming, line, sizeof(line))) != LINE_INCOMPLETE)
+  {
+    if (status == LINE_TOO_LONG)
+      send_line(fd, "EROARE FORMAT mesaj prea lung");
+    else
+      process_client_line(fd, line);
+  }
+
+  return true;
+}
+
+// raspundem clientului
+static void process_client_line(int fd, const char *line)
+{
+  char reply[LINE_BUFFER_SIZE];
 
   printf("[server] Clientul %d a trimis: %s\n", fd, line);
   fflush(stdout);
 
   snprintf(reply, sizeof(reply), "ECHO %s", line);
   send_line(fd, reply);
-}
-
-int send_line(int fd, const char *text)
-{
-  char out[MAX_LINE + 2]; /* text + '\n' + '\0' */
-
-  snprintf(out, sizeof(out), "%.*s\n", MAX_LINE, text);
-
-  if (write(fd, out, strlen(out)) < 0)
-  {
-    perror("[server] Eroare la write() catre client.\n");
-    return -1;
-  }
-  
-  return 0;
 }
