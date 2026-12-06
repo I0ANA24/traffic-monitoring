@@ -13,6 +13,7 @@
 #include "line_io.h"
 
 #define LISTEN_BACKLOG 5
+#define MAX_WORDS 5 // RAPORT <tip> <strada> <numar> are cele mai multe cuvinte (4)
 
 struct client
 {
@@ -29,6 +30,9 @@ static void accept_new_client(void);
 static void disconnect_client(int fd);
 static bool read_from_client(int fd);
 static void process_client_line(int fd, const char *line);
+static int split_words(char *line, char *words[]);
+static void send_ok(int fd, const char *command);
+static void send_error(int fd, const char *code, const char *text);
 
 int main(void)
 {
@@ -162,7 +166,7 @@ static bool read_from_client(int fd)
   while ((status = line_buffer_pop_line(incoming, line, sizeof(line))) != LINE_INCOMPLETE)
   {
     if (status == LINE_TOO_LONG)
-      send_line(fd, "EROARE FORMAT mesaj prea lung");
+      send_error(fd, "FORMAT", "mesaj prea lung");
     else
       process_client_line(fd, line);
   }
@@ -170,14 +174,71 @@ static bool read_from_client(int fd)
   return true;
 }
 
-// raspundem clientului
+// recunoaste comanda dupa primul cuvant si raspunde clientului
 static void process_client_line(int fd, const char *line)
 {
-  char reply[LINE_BUFFER_SIZE];
+  char copy[LINE_BUFFER_SIZE]; // strtok modifica sirul, asa ca lucram pe o copie
+  char *words[MAX_WORDS];
+  int word_count;
 
   printf("[server] Clientul %d a trimis: %s\n", fd, line);
   fflush(stdout);
 
-  snprintf(reply, sizeof(reply), "ECHO %s", line);
+  strcpy(copy, line);
+  word_count = split_words(copy, words);
+  if (word_count == 0) // linie goala
+    return;
+
+  if (strcmp(words[0], "LOGIN") == 0)
+    send_ok(fd, "LOGIN");
+  else if (strcmp(words[0], "VITEZA") == 0)
+    send_ok(fd, "VITEZA");
+  else if (strcmp(words[0], "MUTA") == 0)
+    send_ok(fd, "MUTA");
+  else if (strcmp(words[0], "RAPORT") == 0)
+    send_ok(fd, "RAPORT");
+  else if (strcmp(words[0], "ABONARE") == 0)
+    send_ok(fd, "ABONARE");
+  else if (strcmp(words[0], "DEZABONARE") == 0)
+    send_ok(fd, "DEZABONARE");
+  else if (strcmp(words[0], "IESIRE") == 0)
+    send_ok(fd, "IESIRE");
+  else
+    send_error(fd, "COMANDA_NECUNOSCUTA", "comanda necunoscuta");
+}
+
+// imparte linia in cuvinte separate prin spatii si intoarce cate cuvinte sunt
+// in words se salveaza doar primele MAX_WORDS, dar le numaram pe toate
+static int split_words(char *line, char *words[])
+{
+  int count = 0;
+  char *word = strtok(line, " ");
+
+  while (word != NULL)
+  {
+    if (count < MAX_WORDS)
+      words[count] = word;
+    count++;
+    word = strtok(NULL, " ");
+  }
+
+  return count;
+}
+
+// OK <comanda>
+static void send_ok(int fd, const char *command)
+{
+  char reply[LINE_BUFFER_SIZE];
+
+  snprintf(reply, sizeof(reply), "OK %s", command);
+  send_line(fd, reply);
+}
+
+// EROARE <cod> <text>
+static void send_error(int fd, const char *code, const char *text)
+{
+  char reply[LINE_BUFFER_SIZE];
+
+  snprintf(reply, sizeof(reply), "EROARE %s %s", code, text);
   send_line(fd, reply);
 }
