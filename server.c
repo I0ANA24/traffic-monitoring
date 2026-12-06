@@ -43,6 +43,8 @@ int main(void)
   signal(SIGPIPE, SIG_IGN);
 
   listen_fd = create_listen_socket(SERVER_PORT);
+  if (listen_fd < 0)
+    return 1;
 
   FD_ZERO(&watched_fds);
   FD_SET(listen_fd, &watched_fds);
