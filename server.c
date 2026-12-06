@@ -31,6 +31,7 @@ static void disconnect_client(int fd);
 static bool read_from_client(int fd);
 static void process_client_line(int fd, const char *line);
 static int split_words(char *line, char *words[]);
+static bool has_word_count(int fd, int word_count, int expected, const char *usage);
 static void send_ok(int fd, const char *command);
 static void send_error(int fd, const char *code, const char *text);
 
@@ -182,6 +183,7 @@ static void process_client_line(int fd, const char *line)
   char copy[LINE_BUFFER_SIZE]; // strtok modifica sirul, asa ca lucram pe o copie
   char *words[MAX_WORDS];
   int word_count;
+  char command[LINE_BUFFER_SIZE]; // pentru OK ABONARE <categorie>
 
   printf("[server] Clientul %d a trimis: %s\n", fd, line);
   fflush(stdout);
@@ -192,19 +194,46 @@ static void process_client_line(int fd, const char *line)
     return;
 
   if (strcmp(words[0], "LOGIN") == 0)
-    send_ok(fd, "LOGIN");
+  {
+    if (has_word_count(fd, word_count, 4, "LOGIN <user> <strada> <numar>"))
+      send_ok(fd, "LOGIN");
+  }
   else if (strcmp(words[0], "VITEZA") == 0)
-    send_ok(fd, "VITEZA");
+  {
+    if (has_word_count(fd, word_count, 2, "VITEZA <kmh>"))
+      send_ok(fd, "VITEZA");
+  }
   else if (strcmp(words[0], "MUTA") == 0)
-    send_ok(fd, "MUTA");
+  {
+    if (has_word_count(fd, word_count, 3, "MUTA <strada> <numar>"))
+      send_ok(fd, "MUTA");
+  }
   else if (strcmp(words[0], "RAPORT") == 0)
-    send_ok(fd, "RAPORT");
+  {
+    if (has_word_count(fd, word_count, 4, "RAPORT <tip> <strada> <numar>"))
+      send_ok(fd, "RAPORT");
+  }
   else if (strcmp(words[0], "ABONARE") == 0)
-    send_ok(fd, "ABONARE");
+  {
+    if (has_word_count(fd, word_count, 2, "ABONARE <categorie>"))
+    {
+      snprintf(command, sizeof(command), "ABONARE %s", words[1]);
+      send_ok(fd, command);
+    }
+  }
   else if (strcmp(words[0], "DEZABONARE") == 0)
-    send_ok(fd, "DEZABONARE");
+  {
+    if (has_word_count(fd, word_count, 2, "DEZABONARE <categorie>"))
+    {
+      snprintf(command, sizeof(command), "DEZABONARE %s", words[1]);
+      send_ok(fd, command);
+    }
+  }
   else if (strcmp(words[0], "IESIRE") == 0)
-    send_ok(fd, "IESIRE");
+  {
+    if (has_word_count(fd, word_count, 1, "IESIRE"))
+      send_ok(fd, "IESIRE");
+  }
   else
     send_error(fd, "COMANDA_NECUNOSCUTA", "comanda necunoscuta");
 }
@@ -225,6 +254,20 @@ static int split_words(char *line, char *words[])
   }
 
   return count;
+}
+
+// verifica daca linia are exact cate cuvinte trebuie
+// daca nu, trimite EROARE FORMAT cu forma corecta a comenzii
+static bool has_word_count(int fd, int word_count, int expected, const char *usage)
+{
+  char text[LINE_BUFFER_SIZE];
+
+  if (word_count == expected)
+    return true;
+
+  snprintf(text, sizeof(text), "folosire: %s", usage);
+  send_error(fd, "FORMAT", text);
+  return false;
 }
 
 // OK <comanda>
