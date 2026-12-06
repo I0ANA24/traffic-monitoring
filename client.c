@@ -17,6 +17,7 @@ int main(int argc, char *argv[])
   int sd;
   fd_set read_fds;
   struct line_buffer keyboard; // ce a scris utilizatorul si inca nu am trimis
+  struct line_buffer from_server; // ce a trimis serverul si inca nu am afisat
   char line[LINE_BUFFER_SIZE];
   ssize_t bytes_read;
   enum line_status status;
@@ -35,16 +36,43 @@ int main(int argc, char *argv[])
   fflush(stdout);
 
   line_buffer_init(&keyboard);
+  line_buffer_init(&from_server);
 
   while (1)
   {
     FD_ZERO(&read_fds);
     FD_SET(0, &read_fds); // descriptorul pentru tastatura
+    FD_SET(sd, &read_fds); // socketul catre server
 
     if (select(sd + 1, &read_fds, NULL, NULL, NULL) < 0)
     {
       perror("[client] Eroare la select()");
       break;
+    }
+
+    if (FD_ISSET(sd, &read_fds)) // serverul a trimis ceva
+    {
+      bytes_read = line_buffer_read_from(&from_server, sd);
+      if (bytes_read < 0)
+      {
+        perror("[client] Eroare la read() de la server");
+        break;
+      }
+      if (bytes_read == 0)
+      {
+        printf("[client] Serverul a inchis conexiunea.\n");
+        fflush(stdout);
+        break;
+      }
+
+      while ((status = line_buffer_pop_line(&from_server, line, sizeof(line))) != LINE_INCOMPLETE)
+      {
+        if (status == LINE_READY)
+        {
+          printf("[server] %s\n", line);
+          fflush(stdout);
+        }
+      }
     }
 
     if (FD_ISSET(0, &read_fds)) // utilizatorul a scris ceva
