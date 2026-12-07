@@ -1,0 +1,48 @@
+title Monitorizarea traficului - sesiune tipica
+
+participant "Client A (ana)" as A
+participant "Server" as S
+participant "Client B (bogdan)" as B
+
+A->S: connect() TCP, port 2728
+A->S: LOGIN ana Lapusneanu 20
+S->A: OK LOGIN
+S->A: LIMITA Lapusneanu 50 normal
+
+B->S: connect() TCP, port 2728
+B->S: LOGIN bogdan Lapusneanu 70
+S->B: OK LOGIN
+S->B: LIMITA Lapusneanu 50 normal
+
+A->S: ABONARE vreme
+S->A: OK ABONARE vreme
+S->A: STIRE vreme Iasi: 3 grade, ceata
+S->A: STIRE vreme Iasi: 5 grade, noros
+
+loop la fiecare 60 s
+A->S: VITEZA 45
+S->A: LIMITA Lapusneanu 50 normal
+end
+
+B->S: RAPORT accident Lapusneanu 73
+S->B: OK RAPORT
+note over S: scrie in incidente.log\nrecalculeaza limita
+S->A: INCIDENT accident Lapusneanu 73 bogdan
+S->B: INCIDENT accident Lapusneanu 73 bogdan
+S->A: LIMITA Lapusneanu 30 incident
+S->B: LIMITA Lapusneanu 30 incident
+
+A->S: MUTA Copou 5
+S->A: OK MUTA
+S->A: LIMITA Copou 50 normal
+
+loop la fiecare 2 min
+S->A: STIRE vreme Iasi: 4 grade, vant
+end
+
+A->S: DEZABONARE vreme
+S->A: OK DEZABONARE vreme
+
+A->S: IESIRE
+S->A: OK IESIRE
+note over S: close(), sterge clientul A
