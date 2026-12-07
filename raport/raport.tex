@@ -1,0 +1,71 @@
+\documentclass[runningheads]{llncs}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[romanian]{babel}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Monitorizarea traficului}
+\author{Franț Ioana}
+\institute{Facultatea de Informatică, Universitatea ,,Alexandru Ioan Cuza'' din Iași}
+\maketitle
+
+\section{Introducere}
+
+Proiectul este un sistem client/server pentru monitorizarea traficului.
+Serverul ține evidența șoferilor conectați și a străzii pe care se află
+fiecare, iar clienții sunt aplicațiile din mașini. Obiective:
+\begin{itemize}
+  \item clientul trimite automat viteza curentă, o dată pe minut;
+  \item serverul calculează limita de viteză pe fiecare stradă, în funcție de
+        incidente și blocaje, și o comunică șoferilor de pe acea stradă;
+  \item un incident raportat de un șofer este transmis tuturor clienților;
+  \item șoferii abonați primesc știri despre vreme, sport și prețuri la carburanți.
+\end{itemize}
+
+\section{Tehnologii aplicate}
+
+\paragraph{TCP~\cite{rfc9293}.} Serverul trimite mesaje necerute (incidente,
+limite, știri) în orice moment, deci are nevoie de o conexiune deschisă cu
+fiecare client; TCP o oferă și semnalează deconectarea (\texttt{read()} întoarce
+0). Un incident sau o limită pierdută înseamnă informație greșită pentru șofer,
+iar TCP garantează livrarea și ordinea. Cu UDP~\cite{rfc768} acestea ar trebui
+implementate manual (confirmări, retransmiteri). Volumul de date este mic, deci
+costul suplimentar al TCP nu contează. Deoarece TCP este un flux de octeți fără
+limite între mesaje, fiecare mesaj se termină cu \texttt{\textbackslash n} și
+fiecare capăt acumulează octeții într-un buffer până la primul
+\texttt{\textbackslash n}.
+
+\paragraph{Concurență cu \texttt{select()}~\cite{selectman,curs}.} Serverul
+tratează toți clienții într-un singur proces, prin multiplexare I/O. Starea
+(clienți, incidente, limite) este comună tuturor clienților: cu \texttt{fork()}
+nu ar fi partajată, iar cu fire de execuție ar necesita mutex-uri. Difuzarea
+unui mesaj se reduce la parcurgerea descriptorilor, iar timeout-ul lui
+\texttt{select()} permite sarcinile periodice (știri, expirarea incidentelor)
+fără fire suplimentare. Clientul folosește tot \texttt{select()}, pe tastatură
+și socket, ca să afișeze mesajele serverului în timp ce șoferul scrie.
+
+\paragraph{Protocol text.} Mesajele sunt linii de text, deci pot fi testate cu
+\texttt{nc} și citite direct în Wireshark~\cite{wireshark}. Aplicația este
+scrisă în C, cu socket-uri POSIX, pe Linux.
+
+\section{Structura aplicației}
+\section{Protocolul de comunicare}
+\section{Scenarii de utilizare}
+\section{Concluzii}
+
+\begin{thebibliography}{9}
+\bibitem{curs} Rețele de calculatoare -- curs și laborator, Facultatea de
+  Informatică Iași, \url{https://edu.info.uaic.ro/computer-networks/}
+\bibitem{rfc9293} Eddy, W. (ed.): Transmission Control Protocol (TCP).
+  RFC 9293 (2022), \url{https://datatracker.ietf.org/doc/rfc9293/}
+\bibitem{rfc768} Postel, J.: User Datagram Protocol. RFC 768 (1980),
+  \url{https://datatracker.ietf.org/doc/rfc768/}
+\bibitem{selectman} select(2) -- Linux manual page,
+  \url{https://man7.org/linux/man-pages/man2/select.2.html}
+\bibitem{wireshark} Wireshark, \url{https://www.wireshark.org/}
+\end{thebibliography}
+
+\end{document}
