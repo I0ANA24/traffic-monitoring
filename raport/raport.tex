@@ -1,0 +1,465 @@
+\documentclass[runningheads]{llncs}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[romanian]{babel}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Monitorizarea traficului}
+\author{Franț Ioana}
+\institute{Facultatea de Informatică, Universitatea ,,Alexandru Ioan Cuza'' din Iași}
+\maketitle
+
+\section{Introducere}
+
+Proiectul este un sistem client/server pentru monitorizarea traficului.
+Serverul ține evidența șoferilor conectați și a străzii pe care se află
+fiecare, iar clienții sunt aplicațiile din mașini. Obiective:
+\begin{itemize}
+  \item clientul trimite automat viteza curentă, o dată pe minut;
+  \item serverul calculează limita de viteză pe fiecare stradă, în funcție de
+        incidente și blocaje, și o comunică șoferilor de pe acea stradă;
+  \item un incident raportat de un șofer este transmis tuturor clienților;
+  \item șoferii abonați primesc știri despre vreme, sport și prețuri la carburanți.
+\end{itemize}
+
+\section{Tehnologii aplicate}
+
+\paragraph{TCP~\cite{rfc9293}.} Serverul trimite mesaje necerute (incidente,
+limite, știri) în orice moment, deci are nevoie de o conexiune deschisă cu
+fiecare client; TCP o oferă și semnalează deconectarea (\texttt{read()} întoarce
+0). Un incident sau o limită pierdută înseamnă informație greșită pentru șofer,
+iar TCP garantează livrarea și ordinea. Cu UDP~\cite{rfc768} acestea ar trebui
+implementate manual (confirmări, retransmiteri). Volumul de date este mic, deci
+costul suplimentar al TCP nu contează. Deoarece TCP este un flux de octeți fără
+limite între mesaje, fiecare mesaj se termină cu \texttt{\textbackslash n} și
+fiecare capăt acumulează octeții într-un buffer până la primul
+\texttt{\textbackslash n}.
+
+\paragraph{Concurență cu \texttt{select()}~\cite{selectman,curs}.} Serverul
+tratează toți clienții într-un singur proces, prin multiplexare I/O. Starea
+(clienți, incidente, limite) este comună tuturor clienților: cu \texttt{fork()}
+nu ar fi partajată, iar cu fire de execuție ar necesita mutex-uri. Difuzarea
+unui mesaj se reduce la parcurgerea descriptorilor, iar timeout-ul lui
+\texttt{select()} permite sarcinile periodice (știri, expirarea incidentelor)
+fără fire suplimentare. Clientul folosește tot \texttt{select()}, pe tastatură
+și socket, ca să afișeze mesajele serverului în timp ce șoferul scrie.
+
+\paragraph{Protocol text.} Mesajele sunt linii de text, deci pot fi testate cu
+\texttt{nc} și citite direct în Wireshark~\cite{wireshark}. Aplicația este
+scrisă în C, cu socket-uri POSIX, pe Linux.
+
+\section{Structura aplicației}
+
+\subsection{Concepte de modelare}
+\begin{itemize}
+  \item \textbf{client/server}: un server central și mai mulți clienți conectați
+        simultan prin TCP;
+  \item \textbf{multiplexare I/O}: o singură buclă \texttt{select()} pe server
+        tratează conexiunile noi, mesajele clienților și sarcinile periodice;
+  \item \textbf{încadrarea mesajelor}: fiecare conexiune are un buffer de linie;
+        un mesaj este procesat doar după ce a sosit complet (până la
+        \texttt{\textbackslash n}). O linie mai lungă de 256 de caractere este
+        aruncată, iar clientul primește \texttt{EROARE FORMAT};
+  \item \textbf{automat cu stări}: un client este neautentificat sau
+        autentificat, iar comenzile acceptate depind de stare;
+  \item \textbf{difuzare}: incidentele sunt trimise tuturor clienților
+        autentificați, iar limitele tuturor clienților de pe strada respectivă;
+  \item \textbf{publish/subscribe}: știrile dintr-o categorie ajung doar la
+        abonații ei;
+  \item \textbf{evenimente periodice}: clientul trimite viteza la 60\,s, iar
+        serverul trimite știri la 2 minute și șterge incidentele mai vechi de 10
+        minute.
+\end{itemize}
+
+\subsection{Serverul}
+\begin{itemize}
+  \item \texttt{server.c}: creează socket-ul (\texttt{socket}, \texttt{bind},
+        \texttt{listen}), rulează bucla \texttt{select()},
+        acceptă și deconectează clienții. Clienții sunt păstrați într-un tablou indexat după
+        descriptor;
+  \item \texttt{line\_io.c}: bufferul de linie al fiecărei conexiuni și funcția
+        de trimitere, care repetă \texttt{write()} până când trimite tot mesajul;
+  \item \texttt{commands.c}: împarte linia în cuvinte, recunoaște comanda,
+        validează parametrii și răspunde cu \texttt{OK} sau \texttt{EROARE}.
+\end{itemize}
+Datele păstrate de server:
+\begin{itemize}
+  \item \textbf{client}: descriptor, buffer, stare, nume, stradă, număr,
+        ultima viteză, abonamente;
+  \item \textbf{stradă}: nume, limita normală (din \texttt{strazi.txt}), limita
+        curentă;
+  \item \textbf{incident}: tip, stradă, număr, autor, momentul raportării;
+  \item \textbf{știri}: liniile din \texttt{vreme.txt}, \texttt{sport.txt},
+        \texttt{peco.txt} și indicele știrii curente din fiecare categorie.
+\end{itemize}
+Incidentele sunt adăugate și în \texttt{incidente.log}.
+
+\subsection{Clientul}
+\begin{itemize}
+  \item o buclă \texttt{select()} pe tastatură și pe socket, cu timeout pentru
+        trimiterea automată a vitezei la fiecare 60\,s;
+  \item traduce comenzile șoferului (litere mici) în mesaje de protocol.
+        Comanda \texttt{viteza <kmh>} modifică doar valoarea locală, care va fi
+        trimisă la următorul \texttt{VITEZA};
+  \item afișează mesajele serverului într-o formă ușor de citit, reține limita
+        curentă și avertizează șoferul dacă o depășește.
+\end{itemize}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners, align=center, font=\footnotesize,
+                minimum height=7mm},
+    arr/.style={-{Latex}, thick},
+    darr/.style={{Latex}-{Latex}, thick}]
+  \node[box, text width=4cm] (sel) at (6,0)
+       {\textbf{bucla \texttt{select()}}\\ accept, read, timeout};
+  \node[box, text width=4cm, below=4mm of sel] (io)
+       {\texttt{line\_io}\\ buffer de linie / client};
+  \node[box, text width=4cm, below=4mm of io] (cmd)
+       {\texttt{commands}\\ parsare, validare,\\ stare client};
+  \node[box, text width=4cm, below=4mm of cmd] (st)
+       {date: clienți, străzi,\\ incidente, știri};
+  \node[draw, dashed, fit=(sel)(io)(cmd)(st), inner sep=3mm,
+        label=above:{\textbf{Server} (port 2728)}] (srv) {};
+  \node[box, text width=4cm, below=8mm of srv] (files)
+       {\textbf{fișiere}\\ \texttt{strazi.txt}, \texttt{vreme.txt},
+        \texttt{sport.txt}, \texttt{peco.txt}, \texttt{incidente.log}};
+
+  \node[box, text width=3.2cm] (c1) at (0,-0.3)
+       {\textbf{Client 1}\\ tastatură $\to$ comenzi\\ timer 60\,s $\to$ VITEZA\\
+        afișare, avertizare};
+  \node[box, text width=3.2cm, below=12mm of c1] (c2) {\textbf{Client 2 \dots n}};
+
+  \draw[darr] (c1.east) -- node[above, font=\scriptsize] {TCP}
+              (c1.east -| srv.west);
+  \draw[darr] (c2.east) -- node[above, font=\scriptsize] {TCP}
+              (c2.east -| srv.west);
+  \draw[arr] (sel) -- (io);
+  \draw[arr] (io) -- (cmd);
+  \draw[darr] (cmd) -- (st);
+  \draw[darr] (st) -- (files);
+\end{tikzpicture}
+\caption{Arhitectura aplicației.}
+\label{fig:arhitectura}
+\end{figure}
+
+\begin{figure}
+\centering
+\IfFileExists{secventa.png}
+  {\includegraphics[width=\textwidth,height=0.9\textheight,keepaspectratio]{secventa.png}}
+  {\fbox{secventa.png lipsește}}
+\caption{Diagrama de secvență pentru o sesiune tipică.}
+\label{fig:secventa}
+\end{figure}
+
+Figura~\ref{fig:arhitectura} arată componentele aplicației, iar
+Figura~\ref{fig:secventa}, realizată cu sequencediagram.org~\cite{seqdiag},
+arată mesajele schimbate într-o sesiune tipică cu doi clienți.
+\section{Protocolul de comunicare}
+
+\subsection{Reguli generale}
+\begin{itemize}
+  \item transport: TCP, portul 2728. Clientul rămâne conectat până la ieșire;
+  \item un mesaj este o linie de text ASCII terminată cu
+        \texttt{\textbackslash n}, de maximum 256 de caractere;
+  \item câmpurile sunt separate printr-un spațiu. Primul câmp este tipul
+        mesajului, cu majuscule. Doar ultimul câmp (textul liber din
+        \texttt{STIRE} și \texttt{EROARE}) poate conține spații;
+  \item la fiecare comandă serverul răspunde cu \texttt{OK} sau
+        \texttt{EROARE}, cu excepția lui \texttt{VITEZA}, la care răspunde cu
+        \texttt{LIMITA};
+  \item serverul poate trimite oricând mesaje necerute (\texttt{LIMITA},
+        \texttt{INCIDENT}, \texttt{STIRE}), deci clientul nu presupune că
+        următoarea linie primită este răspunsul la comanda lui.
+\end{itemize}
+
+Valorile permise pentru câmpuri:
+\begin{itemize}
+  \item \texttt{<user>}: fără spații, maximum 32 de caractere, unic pe server;
+  \item \texttt{<strada>}: fără spații, cuvintele legate cu \texttt{-}
+        (de ex. \texttt{Bd-Independentei}); trebuie să existe în
+        \texttt{strazi.txt};
+  \item \texttt{<numar>}: întreg $\geq 1$;
+  \item \texttt{<kmh>}: întreg între 0 și 250;
+  \item \texttt{<categorie>}: \texttt{vreme}, \texttt{sport}, \texttt{peco};
+  \item \texttt{<tip>}: \texttt{accident}, \texttt{blocaj}, \texttt{lucrari},
+        \texttt{politie}, \texttt{obstacol}.
+\end{itemize}
+
+\subsection{Stările clientului}
+\begin{itemize}
+  \item \textbf{neautentificat} (imediat după conectare): sunt acceptate doar
+        \texttt{LOGIN} și \texttt{IESIRE}; orice altă comandă primește
+        \texttt{EROARE NEAUTENTIFICAT}. Clientul nu primește mesaje necerute;
+  \item \textbf{autentificat} (după un \texttt{LOGIN} reușit): sunt acceptate
+        toate comenzile, mai puțin \texttt{LOGIN}, care primește
+        \texttt{EROARE DEJA\_AUTENTIFICAT}.
+\end{itemize}
+
+\subsection{Mesaje client $\to$ server}
+Tabelul~\ref{tab:client} descrie comenzile. Pe lângă erorile din tabel, orice
+comandă în afară de \texttt{LOGIN} și \texttt{IESIRE} poate primi
+\texttt{NEAUTENTIFICAT}. \texttt{VITEZA} nu conține strada, deoarece serverul
+o cunoaște deja de la \texttt{LOGIN} sau \texttt{MUTA}.
+
+\begin{table}
+\caption{Mesaje trimise de client.}
+\label{tab:client}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.9cm}
+                |>{\raggedright\arraybackslash}p{4.8cm}
+                |>{\raggedright\arraybackslash}p{3.5cm}|}
+\hline
+\textbf{Mesaj} & \textbf{Ce face serverul} & \textbf{Erori} \\ \hline
+\texttt{LOGIN <user> <strada> <numar>} &
+  reține clientul; răspunde \texttt{OK LOGIN}, apoi \texttt{LIMITA} pentru
+  strada lui &
+  \texttt{FORMAT}, \texttt{USER\_OCUPAT}, \texttt{STRADA\_NECUNOSCUTA},
+  \texttt{DEJA\_AUTENTIFICAT} \\ \hline
+\texttt{VITEZA <kmh>} &
+  trimis automat la 60\,s; salvează viteza, recalculează limita, răspunde
+  cu \texttt{LIMITA} &
+  \texttt{FORMAT}, \texttt{VALOARE\_INVALIDA} \\ \hline
+\texttt{MUTA <strada> <numar>} &
+  actualizează poziția; răspunde \texttt{OK MUTA}, apoi \texttt{LIMITA}
+  pentru noua stradă &
+  \texttt{FORMAT}, \texttt{STRADA\_NECUNOSCUTA} \\ \hline
+\texttt{RAPORT <tip> <strada> <numar>} &
+  răspunde \texttt{OK RAPORT}; scrie în \texttt{incidente.log}; trimite
+  \texttt{INCIDENT} tuturor clienților autentificați și \texttt{LIMITA}
+  clienților de pe stradă, dacă limita s-a schimbat &
+  \texttt{FORMAT}, \texttt{VALOARE\_INVALIDA}, \texttt{STRADA\_NECUNOSCUTA}
+  \\ \hline
+\texttt{ABONARE <categorie>} &
+  marchează categoria; răspunde \texttt{OK ABONARE <categorie>}, apoi
+  ultimele 2 știri din categorie. Abonarea repetată primește tot
+  \texttt{OK} &
+  \texttt{FORMAT}, \texttt{CATEGORIE\_NECUNOSCUTA} \\ \hline
+\texttt{DEZABONARE <categorie>} &
+  șterge categoria; răspunde \texttt{OK DEZABONARE <categorie>}, chiar dacă
+  clientul nu era abonat &
+  \texttt{FORMAT}, \texttt{CATEGORIE\_NECUNOSCUTA} \\ \hline
+\texttt{IESIRE} &
+  răspunde \texttt{OK IESIRE}, închide conexiunea, șterge clientul. Dacă
+  clientul se închide brusc (\texttt{read()} întoarce 0), serverul face
+  ultimii doi pași &
+  \texttt{FORMAT} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Mesaje server $\to$ client}
+Tabelul~\ref{tab:server} descrie mesajele serverului, iar
+Tabelul~\ref{tab:erori} codurile de eroare.
+
+\begin{table}
+\caption{Mesaje trimise de server.}
+\label{tab:server}
+\centering
+\footnotesize
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.6cm}
+                |>{\raggedright\arraybackslash}p{7.7cm}|}
+\hline
+\textbf{Mesaj} & \textbf{Când și cui} \\ \hline
+\texttt{OK <comanda>} & comanda a reușit (ex.: \texttt{OK LOGIN},
+  \texttt{OK ABONARE vreme}) \\ \hline
+\texttt{EROARE <cod> <text>} & comanda a eșuat; \texttt{<text>} este o
+  explicație pentru șofer \\ \hline
+\texttt{LIMITA <strada> <kmh> <motiv>} & \texttt{<motiv>}: \texttt{normal},
+  \texttt{incident} sau \texttt{blocaj}. Se trimite după \texttt{LOGIN},
+  \texttt{MUTA}, \texttt{VITEZA} și, necerut, tuturor clienților de pe o
+  stradă când limita de pe ea se schimbă \\ \hline
+\texttt{INCIDENT <tip> <strada> <numar> <user>} & după un \texttt{RAPORT}
+  reușit, tuturor clienților autentificați; \texttt{<user>} este cel care a
+  raportat \\ \hline
+\texttt{STIRE <categorie> <text>} & doar abonaților categoriei: la fiecare 2
+  minute cea mai nouă știre, iar după \texttt{ABONARE} ultimele 2 \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}
+\caption{Coduri de eroare.}
+\label{tab:erori}
+\centering
+\footnotesize
+\begin{tabular}{|l|>{\raggedright\arraybackslash}p{6.9cm}|}
+\hline
+\textbf{Cod} & \textbf{Când apare} \\ \hline
+\texttt{COMANDA\_NECUNOSCUTA} & primul cuvânt nu este o comandă cunoscută \\
+\texttt{FORMAT} & număr greșit de câmpuri, text în loc de număr sau linie
+  mai lungă de 256 de caractere \\
+\texttt{VALOARE\_INVALIDA} & viteză în afara intervalului 0--250 sau tip de
+  incident necunoscut \\
+\texttt{NEAUTENTIFICAT} & comandă trimisă înainte de \texttt{LOGIN} \\
+\texttt{DEJA\_AUTENTIFICAT} & \texttt{LOGIN} trimis a doua oară \\
+\texttt{USER\_OCUPAT} & numele este folosit de alt client conectat \\
+\texttt{STRADA\_NECUNOSCUTA} & strada nu există în \texttt{strazi.txt} \\
+\texttt{CATEGORIE\_NECUNOSCUTA} & altă categorie decât \texttt{vreme},
+  \texttt{sport}, \texttt{peco} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Calculul limitei de viteză}
+Fiecare linie din \texttt{strazi.txt} are forma
+\texttt{<strada> <limita\_normala>}. Serverul aplică prima regulă care se
+potrivește:
+\begin{enumerate}
+  \item există un incident activ pe stradă: limita este
+        $\min(30, \mbox{limita normală})$, motiv \texttt{incident};
+  \item blocaj: cel puțin 2 clienți pe stradă, cu media vitezelor sub
+        10\,km/h: limita este $\min(20, \mbox{limita normală})$, motiv
+        \texttt{blocaj};
+  \item altfel: limita normală, motiv \texttt{normal}.
+\end{enumerate}
+Un incident expiră după 10 minute. Limita se recalculează după
+\texttt{RAPORT}, \texttt{VITEZA}, \texttt{MUTA}, la expirarea unui incident și
+la ieșirea unui client. Dacă s-a schimbat, serverul trimite \texttt{LIMITA}
+clienților de pe stradă.
+
+\subsection{Știri}
+Știrile sunt citite la pornire din \texttt{vreme.txt}, \texttt{sport.txt} și
+\texttt{peco.txt}, câte una pe linie. La fiecare 2 minute serverul trece la
+următoarea linie din fiecare fișier, ca și cum ar fi apărut o știre nouă.
+
+Figura~\ref{fig:secventa} prezintă un exemplu de sesiune.
+
+\section{Scenarii de utilizare}
+
+În exemple, \texttt{C:} este un mesaj trimis de client, iar \texttt{S:} un
+mesaj trimis de server.
+
+\subsection{Scenarii de succes}
+
+\paragraph{1. Raportarea unui accident.} Pe \texttt{Lapusneanu} circulă
+\texttt{ana}; \texttt{bogdan} vede un accident la numărul 73 și îl raportează.
+Toți clienții primesc incidentul, iar cei de pe \texttt{Lapusneanu} primesc
+limita redusă. După 10 minute incidentul expiră și limita revine la normal.
+{\footnotesize
+\begin{verbatim}
+C (bogdan): RAPORT accident Lapusneanu 73
+S (bogdan): OK RAPORT
+S (toti):   INCIDENT accident Lapusneanu 73 bogdan
+S (ana):    LIMITA Lapusneanu 30 incident
+            ... dupa 10 minute ...
+S (ana):    LIMITA Lapusneanu 50 normal
+\end{verbatim}}
+
+\paragraph{2. Detectarea unui blocaj.} \texttt{ana} și \texttt{bogdan} sunt pe
+\texttt{Bd-Independentei} (limita normală 60). Când media vitezelor lor scade
+sub 10\,km/h, serverul detectează un blocaj și anunță ambii clienți, deși doar
+\texttt{bogdan} a trimis ultimul mesaj.
+{\footnotesize
+\begin{verbatim}
+C (ana):    VITEZA 5
+S (ana):    LIMITA Bd-Independentei 60 normal
+C (bogdan): VITEZA 3
+S (bogdan): LIMITA Bd-Independentei 20 blocaj
+S (ana):    LIMITA Bd-Independentei 20 blocaj
+\end{verbatim}}
+
+\paragraph{3. Abonarea la prețurile carburanților.} Un șofer se abonează la
+categoria \texttt{peco}, primește imediat ultimele 2 știri și apoi câte una la
+2 minute, până se dezabonează.
+{\footnotesize
+\begin{verbatim}
+C: ABONARE peco
+S: OK ABONARE peco
+S: STIRE peco Motorina 7.45 lei la Petrom Copou
+S: STIRE peco Benzina 7.60 lei la OMV Pacurari
+   ... dupa 2 minute ...
+S: STIRE peco Motorina 7.39 lei la Lukoil Tatarasi
+C: DEZABONARE peco
+S: OK DEZABONARE peco
+\end{verbatim}}
+
+\subsection{Scenarii de eșec}
+
+\paragraph{1. Nume de utilizator ocupat.} Un șofer se conectează cu numele
+\texttt{ana}, deja folosit de alt client. Conexiunea rămâne deschisă, iar
+șoferul poate reîncerca cu alt nume. Până la un \texttt{LOGIN} reușit,
+celelalte comenzi sunt refuzate.
+{\footnotesize
+\begin{verbatim}
+C: LOGIN ana Copou 3
+S: EROARE USER_OCUPAT numele este deja folosit
+C: VITEZA 40
+S: EROARE NEAUTENTIFICAT trimite intai LOGIN
+C: LOGIN ana2 Copou 3
+S: OK LOGIN
+S: LIMITA Copou 50 normal
+\end{verbatim}}
+
+\paragraph{2. Raport cu date greșite.} Șoferul raportează un incident pe o
+stradă care nu există în \texttt{strazi.txt}, apoi folosește un tip de
+incident necunoscut. Serverul nu înregistrează nimic și nu trimite nimic
+celorlalți clienți.
+{\footnotesize
+\begin{verbatim}
+C: RAPORT accident Strada-Inexistenta 10
+S: EROARE STRADA_NECUNOSCUTA strada nu exista
+C: RAPORT inundatie Copou 5
+S: EROARE VALOARE_INVALIDA tip de incident necunoscut
+\end{verbatim}}
+
+\paragraph{3. Închiderea bruscă a clientului.} Aplicația lui \texttt{bogdan}
+se închide brusc (de exemplu, telefonul o oprește), fără \texttt{IESIRE}.
+Sistemul de operare închide conexiunea TCP, iar pe server \texttt{read()}
+întoarce 0: serverul închide socket-ul, șterge clientul și recalculează limita
+pe stradă. Pe \texttt{Bd-Independentei} rămâne un singur
+client, deci blocajul din scenariul de succes 2 dispare.
+{\footnotesize
+\begin{verbatim}
+(conexiunea lui bogdan se inchide)
+S (ana): LIMITA Bd-Independentei 60 normal
+\end{verbatim}}
+
+\section{Concluzii}
+
+Soluția propusă acoperă cerințele temei cu un singur proces server și un
+protocol text simplu. Îmbunătățiri posibile:
+\begin{itemize}
+  \item \textbf{detectarea pierderii semnalului}: dacă mașina pierde semnalul,
+        nu se trimite nimic serverului, deci \texttt{read()} nu întoarce 0 și
+        serverul nu află. Mesajul \texttt{VITEZA}, trimis la 60\,s, poate fi
+        folosit ca semnal de viață: un client de la care nu a venit nimic de
+        3 minute este deconectat;
+  \item \textbf{securitate}: conexiune criptată cu TLS și autentificare cu
+        parolă, nu doar cu un nume;
+  \item \textbf{validarea incidentelor}: un incident ar putea reduce limita
+        doar după ce îl confirmă mai mulți șoferi, ca să nu conteze raportările
+        false;
+  \item \textbf{poziție reală}: coordonate GPS și segmente de drum în locul
+        numelui străzii introdus manual;
+  \item \textbf{scalabilitate}: \texttt{select()} este limitat la
+        \texttt{FD\_SETSIZE} (de obicei 1024) descriptori și parcurge toți
+        descriptorii la fiecare apel; \texttt{epoll}~\cite{epoll} nu are aceste limite;
+  \item \textbf{persistență}: incidentele și abonamentele salvate într-o bază
+        de date, ca să nu se piardă la repornirea serverului;
+  \item \textbf{știri reale}: preluate din servicii externe (meteo, prețuri
+        carburanți), nu din fișiere text.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{curs} Rețele de calculatoare -- curs și laborator, Facultatea de
+  Informatică Iași, \url{https://edu.info.uaic.ro/computer-networks/}
+\bibitem{rfc9293} Eddy, W. (ed.): Transmission Control Protocol (TCP).
+  RFC 9293 (2022), \url{https://datatracker.ietf.org/doc/rfc9293/}
+\bibitem{rfc768} Postel, J.: User Datagram Protocol. RFC 768 (1980),
+  \url{https://datatracker.ietf.org/doc/rfc768/}
+\bibitem{selectman} select(2) -- Linux manual page,
+  \url{https://man7.org/linux/man-pages/man2/select.2.html}
+\bibitem{wireshark} Wireshark, \url{https://www.wireshark.org/}
+\bibitem{seqdiag} sequencediagram.org, \url{https://sequencediagram.org/}
+\bibitem{epoll} epoll(7) -- Linux manual page,
+  \url{https://man7.org/linux/man-pages/man7/epoll.7.html}
+\end{thebibliography}
+
+\end{document}
