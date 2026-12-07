@@ -17,9 +17,11 @@
 #define LISTEN_BACKLOG 5
 #define MAX_WORDS 5 // RAPORT <tip> <strada> <numar> are cele mai multe cuvinte (4)
 #define MAX_SPEED 250
+#define INCIDENT_TYPES_COUNT 5
+#define CATEGORIES_COUNT 3
 
-static const char *incident_types[] = {"accident", "blocaj", "lucrari", "politie", "obstacol"};
-static const char *categories[] = {"vreme", "sport", "peco"};
+static const char *incident_types[INCIDENT_TYPES_COUNT] = {"accident", "blocaj", "lucrari", "politie", "obstacol"};
+static const char *categories[CATEGORIES_COUNT] = {"vreme", "sport", "peco"};
 
 struct client
 {
@@ -349,7 +351,7 @@ static bool check_speed(int fd, const char *text)
 
 static bool check_incident_type(int fd, const char *type)
 {
-  if (is_in_list(type, incident_types, 5))
+  if (is_in_list(type, incident_types, INCIDENT_TYPES_COUNT))
     return true;
 
   send_error(fd, "VALOARE_INVALIDA", "tip de incident necunoscut");
@@ -358,7 +360,7 @@ static bool check_incident_type(int fd, const char *type)
 
 static bool check_category(int fd, const char *category)
 {
-  if (is_in_list(category, categories, 3))
+  if (is_in_list(category, categories, CATEGORIES_COUNT))
     return true;
 
   send_error(fd, "CATEGORIE_NECUNOSCUTA", "categoriile sunt vreme, sport, peco");
