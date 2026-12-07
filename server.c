@@ -4,8 +4,10 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <signal.h>
+#include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -13,6 +15,11 @@
 #include "line_io.h"
 
 #define LISTEN_BACKLOG 5
+#define MAX_WORDS 5 // RAPORT <tip> <strada> <numar> are cele mai multe cuvinte (4)
+#define MAX_SPEED 250
+
+static const char *incident_types[] = {"accident", "blocaj", "lucrari", "politie", "obstacol"};
+static const char *categories[] = {"vreme", "sport", "peco"};
 
 struct client
 {
@@ -29,6 +36,16 @@ static void accept_new_client(void);
 static void disconnect_client(int fd);
 static bool read_from_client(int fd);
 static void process_client_line(int fd, const char *line);
+static int split_words(char *line, char *words[]);
+static bool has_word_count(int fd, int word_count, int expected, const char *usage);
+static bool is_number(const char *text);
+static bool is_in_list(const char *word, const char *list[], int list_size);
+static bool check_street_number(int fd, const char *text);
+static bool check_speed(int fd, const char *text);
+static bool check_incident_type(int fd, const char *type);
+static bool check_category(int fd, const char *category);
+static void send_ok(int fd, const char *command);
+static void send_error(int fd, const char *code, const char *text);
 
 int main(void)
 {
@@ -39,6 +56,8 @@ int main(void)
   signal(SIGPIPE, SIG_IGN);
 
   listen_fd = create_listen_socket(SERVER_PORT);
+  if (listen_fd < 0)
+    return 1;
 
   FD_ZERO(&watched_fds);
   FD_SET(listen_fd, &watched_fds);
@@ -162,7 +181,7 @@ static bool read_from_client(int fd)
   while ((status = line_buffer_pop_line(incoming, line, sizeof(line))) != LINE_INCOMPLETE)
   {
     if (status == LINE_TOO_LONG)
-      send_line(fd, "EROARE FORMAT mesaj prea lung");
+      send_error(fd, "FORMAT", "mesaj prea lung");
     else
       process_client_line(fd, line);
   }
@@ -170,14 +189,196 @@ static bool read_from_client(int fd)
   return true;
 }
 
-// raspundem clientului
+// recunoaste comanda dupa primul cuvant si raspunde clientului
 static void process_client_line(int fd, const char *line)
 {
-  char reply[LINE_BUFFER_SIZE];
+  char copy[LINE_BUFFER_SIZE]; // strtok modifica sirul, asa ca lucram pe o copie
+  char *words[MAX_WORDS];
+  int word_count;
+  char command[LINE_BUFFER_SIZE]; // pentru OK ABONARE <categorie>
 
   printf("[server] Clientul %d a trimis: %s\n", fd, line);
   fflush(stdout);
 
-  snprintf(reply, sizeof(reply), "ECHO %s", line);
+  strcpy(copy, line);
+  word_count = split_words(copy, words);
+  if (word_count == 0) // linie goala
+    return;
+
+  if (strcmp(words[0], "LOGIN") == 0)
+  {
+    if (has_word_count(fd, word_count, 4, "LOGIN <user> <strada> <numar>") &&
+        check_street_number(fd, words[3]))
+      send_ok(fd, "LOGIN");
+  }
+  else if (strcmp(words[0], "VITEZA") == 0)
+  {
+    if (has_word_count(fd, word_count, 2, "VITEZA <kmh>") &&
+        check_speed(fd, words[1]))
+      send_ok(fd, "VITEZA");
+  }
+  else if (strcmp(words[0], "MUTA") == 0)
+  {
+    if (has_word_count(fd, word_count, 3, "MUTA <strada> <numar>") &&
+        check_street_number(fd, words[2]))
+      send_ok(fd, "MUTA");
+  }
+  else if (strcmp(words[0], "RAPORT") == 0)
+  {
+    if (has_word_count(fd, word_count, 4, "RAPORT <tip> <strada> <numar>") &&
+        check_incident_type(fd, words[1]) &&
+        check_street_number(fd, words[3]))
+      send_ok(fd, "RAPORT");
+  }
+  else if (strcmp(words[0], "ABONARE") == 0)
+  {
+    if (has_word_count(fd, word_count, 2, "ABONARE <categorie>") &&
+        check_category(fd, words[1]))
+    {
+      snprintf(command, sizeof(command), "ABONARE %s", words[1]);
+      send_ok(fd, command);
+    }
+  }
+  else if (strcmp(words[0], "DEZABONARE") == 0)
+  {
+    if (has_word_count(fd, word_count, 2, "DEZABONARE <categorie>") &&
+        check_category(fd, words[1]))
+    {
+      snprintf(command, sizeof(command), "DEZABONARE %s", words[1]);
+      send_ok(fd, command);
+    }
+  }
+  else if (strcmp(words[0], "IESIRE") == 0)
+  {
+    if (has_word_count(fd, word_count, 1, "IESIRE"))
+      send_ok(fd, "IESIRE");
+  }
+  else
+    send_error(fd, "COMANDA_NECUNOSCUTA", "comanda necunoscuta");
+}
+
+// imparte linia in cuvinte separate prin spatii si intoarce cate cuvinte sunt
+// in words se salveaza doar primele MAX_WORDS, dar le numaram pe toate
+static int split_words(char *line, char *words[])
+{
+  int count = 0;
+  char *word = strtok(line, " ");
+
+  while (word != NULL)
+  {
+    if (count < MAX_WORDS)
+      words[count] = word;
+    count++;
+    word = strtok(NULL, " ");
+  }
+
+  return count;
+}
+
+// verifica daca linia are exact cate cuvinte trebuie
+// daca nu, trimite EROARE FORMAT cu forma corecta a comenzii
+static bool has_word_count(int fd, int word_count, int expected, const char *usage)
+{
+  char text[LINE_BUFFER_SIZE];
+
+  if (word_count == expected)
+    return true;
+
+  snprintf(text, sizeof(text), "folosire: %s", usage);
+  send_error(fd, "FORMAT", text);
+  return false;
+}
+
+// true daca textul e format doar din cifre
+static bool is_number(const char *text)
+{
+  int i;
+
+  if (text[0] == '\0')
+    return false;
+
+  for (i = 0; text[i] != '\0'; i++)
+    if (!isdigit((unsigned char)text[i]))
+      return false;
+
+  return true;
+}
+
+// true daca word apare in list
+static bool is_in_list(const char *word, const char *list[], int list_size)
+{
+  int i;
+
+  for (i = 0; i < list_size; i++)
+    if (strcmp(word, list[i]) == 0)
+      return true;
+
+  return false;
+}
+
+// numarul de pe strada: intreg >= 1
+static bool check_street_number(int fd, const char *text)
+{
+  if (is_number(text) && atoi(text) >= 1)
+    return true;
+
+  send_error(fd, "FORMAT", "numarul strazii trebuie sa fie un intreg >= 1");
+  return false;
+}
+
+// viteza: numar intre 0 si MAX_SPEED
+static bool check_speed(int fd, const char *text)
+{
+  int speed;
+
+  if (!is_number(text))
+  {
+    send_error(fd, "FORMAT", "viteza trebuie sa fie un numar");
+    return false;
+  }
+
+  speed = atoi(text);
+  if (speed < 0 || speed > MAX_SPEED)
+  {
+    send_error(fd, "VALOARE_INVALIDA", "viteza trebuie sa fie intre 0 si 250");
+    return false;
+  }
+
+  return true;
+}
+
+static bool check_incident_type(int fd, const char *type)
+{
+  if (is_in_list(type, incident_types, 5))
+    return true;
+
+  send_error(fd, "VALOARE_INVALIDA", "tip de incident necunoscut");
+  return false;
+}
+
+static bool check_category(int fd, const char *category)
+{
+  if (is_in_list(category, categories, 3))
+    return true;
+
+  send_error(fd, "CATEGORIE_NECUNOSCUTA", "categoriile sunt vreme, sport, peco");
+  return false;
+}
+
+// OK <comanda>
+static void send_ok(int fd, const char *command)
+{
+  char reply[LINE_BUFFER_SIZE];
+
+  snprintf(reply, sizeof(reply), "OK %s", command);
+  send_line(fd, reply);
+}
+
+// EROARE <cod> <text>
+static void send_error(int fd, const char *code, const char *text)
+{
+  char reply[LINE_BUFFER_SIZE];
+
+  snprintf(reply, sizeof(reply), "EROARE %s %s", code, text);
   send_line(fd, reply);
 }
