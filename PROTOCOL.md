@@ -87,7 +87,7 @@ Un client poate fi in doua stari:
   1. retine clientul (nume, strada, numar, fara abonamente)
   2. raspunde cu OK LOGIN
   3. trimite LIMITA pentru strada clientului
-- erori: FORMAT, USER_OCUPAT, STRADA_NECUNOSCUTA, DEJA_AUTENTIFICAT
+- erori: FORMAT, VALOARE_INVALIDA (nume prea lung), USER_OCUPAT, STRADA_NECUNOSCUTA, DEJA_AUTENTIFICAT
 
 ### 4.2 VITEZA
 - format: `VITEZA <kmh>`
@@ -163,7 +163,7 @@ Un client poate fi in doua stari:
 |---|---|
 | COMANDA_NECUNOSCUTA | primul cuvant nu e o comanda cunoscuta |
 | FORMAT | prea multe/prea putine campuri, sau text in loc de numar |
-| VALOARE_INVALIDA | viteza in afara intervalului sau tip de incident necunoscut |
+| VALOARE_INVALIDA | viteza in afara intervalului, tip de incident necunoscut sau nume mai lung de 32 de caractere |
 | NEAUTENTIFICAT | comanda trimisa inainte de LOGIN |
 | DEJA_AUTENTIFICAT | LOGIN trimis a doua oara |
 | USER_OCUPAT | mai e conectat cineva cu acelasi nume |

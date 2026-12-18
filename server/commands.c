@@ -6,6 +6,7 @@
 
 #include "commands.h"
 #include "line_io.h"
+#include "sessions.h"
 
 #define MAX_WORDS 5 // RAPORT <tip> <strada> <numar> are cele mai multe cuvinte (4)
 #define MAX_SPEED 250
@@ -24,6 +25,7 @@ static bool check_speed(int fd, const char *text);
 static bool check_incident_type(int fd, const char *type);
 static bool check_category(int fd, const char *category);
 static void send_ok(int fd, const char *command);
+static void login_user(int fd, char *words[]);
 
 // recunoaste comanda dupa primul cuvant si raspunde clientului
 void process_client_line(int fd, const char *line)
@@ -45,7 +47,7 @@ void process_client_line(int fd, const char *line)
   {
     if (has_word_count(fd, word_count, 4, "LOGIN <user> <strada> <numar>") &&
         check_street_number(fd, words[3]))
-      send_ok(fd, "LOGIN");
+      login_user(fd, words);
   }
   else if (strcmp(words[0], "VITEZA") == 0)
   {
@@ -208,6 +210,28 @@ static void send_ok(int fd, const char *command)
 
   snprintf(reply, sizeof(reply), "OK %s", command);
   send_line(fd, reply);
+}
+
+static void login_user(int fd, char *words[])
+{
+  if (sessions[fd].logged_in)
+  {
+    send_error(fd, "DEJA_AUTENTIFICAT", "esti deja autentificat");
+    return;
+  }
+
+  if (strlen(words[1]) > MAX_USERNAME_LENGTH)
+  {
+    send_error(fd, "VALOARE_INVALIDA", "numele are maxim 32 de caractere");
+    return;
+  }
+
+  snprintf(sessions[fd].user, sizeof(sessions[fd].user), "%s", words[1]);
+  snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", words[2]);
+  sessions[fd].number = atoi(words[3]);
+  sessions[fd].logged_in = true;
+
+  send_ok(fd, "LOGIN");
 }
 
 // EROARE <cod> <text>
