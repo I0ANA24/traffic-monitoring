@@ -1,15 +1,17 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -std=c11 -D_DEFAULT_SOURCE
+CFLAGS = -Wall -Wextra -std=c11 -D_DEFAULT_SOURCE -Icommon
 
-all: server client
+all: bin/server bin/client
 
-server: server.c commands.c line_io.c commands.h line_io.h protocol.h
-	$(CC) $(CFLAGS) server.c commands.c line_io.c -o server
+bin/server: server/server.c server/commands.c server/commands.h common/line_io.c common/line_io.h common/protocol.h
+	mkdir -p bin
+	$(CC) $(CFLAGS) server/server.c server/commands.c common/line_io.c -o bin/server
 
-client: client.c line_io.c line_io.h protocol.h
-	$(CC) $(CFLAGS) client.c line_io.c -o client
+bin/client: client/client.c common/line_io.c common/line_io.h common/protocol.h
+	mkdir -p bin
+	$(CC) $(CFLAGS) client/client.c common/line_io.c -o bin/client
 
 clean:
-	rm -f server client
+	rm -f bin/server bin/client
 
 .PHONY: all clean
