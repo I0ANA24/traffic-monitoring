@@ -1,5 +1,4 @@
-server
-client
+bin/
 
 # fisiere generate de LaTeX
 raport/*.aux
@@ -7,3 +6,4 @@ raport/*.log
 raport/*.fls
 raport/*.fdb_latexmk
 raport/*.out
+
