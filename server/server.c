@@ -11,19 +11,14 @@
 
 #include "protocol.h"
 #include "line_io.h"
+#include "sessions.h"
 #include "commands.h"
 
 #define LISTEN_BACKLOG 5
 
-struct client
-{
-  struct line_buffer incoming;
-};
-
 static int listen_fd;
 static fd_set watched_fds;
 static int max_fd;
-static struct client clients[FD_SETSIZE]; // clients[fd] = clientul cu descriptorul fd
 
 static int create_listen_socket(uint16_t port);
 static void accept_new_client(void);
@@ -128,7 +123,7 @@ static void accept_new_client(void)
   FD_SET(client_fd, &watched_fds);
   if (client_fd > max_fd)
     max_fd = client_fd;
-  line_buffer_init(&clients[client_fd].incoming);
+  session_reset(client_fd);
 
   printf("[server] S-a conectat clientul %d, de la %s:%d.\n",
          client_fd, inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
@@ -141,13 +136,14 @@ static void disconnect_client(int fd)
   fflush(stdout);
   close(fd);
   FD_CLR(fd, &watched_fds);
+  session_reset(fd);
 }
 
 // citeste ce a trimis clientul si proceseaza fiecare linie completa
 // intoarce true daca conexiunea ramane deschisa, false daca trebuie inchisa
 static bool read_from_client(int fd)
 {
-  struct line_buffer *incoming = &clients[fd].incoming;
+  struct line_buffer *incoming = &sessions[fd].incoming;
   char line[LINE_BUFFER_SIZE];
   ssize_t bytes_read;
   enum line_status status;
