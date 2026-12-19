@@ -15,6 +15,7 @@ struct session
   char user[MAX_USERNAME_LENGTH + 1];
   char street[MAX_STREET_NAME_LENGTH + 1];
   int number;
+  bool wants_to_leave;
 };
 
 // sessions[fd] = sesiunea clientului cu descriptorul fd

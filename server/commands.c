@@ -154,7 +154,10 @@ static void handle_dezabonare(int fd, char *words[], int word_count)
 static void handle_iesire(int fd, int word_count)
 {
   if (has_word_count(fd, word_count, 1, "IESIRE"))
+  {
     send_ok(fd, "IESIRE");
+    sessions[fd].wants_to_leave = true;
+  }
 }
 
 // imparte linia in cuvinte separate prin spatii si intoarce cate cuvinte sunt

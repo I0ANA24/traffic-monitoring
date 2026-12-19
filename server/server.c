@@ -163,6 +163,9 @@ static bool read_from_client(int fd)
       send_error(fd, "FORMAT", "mesaj prea lung");
     else
       process_client_line(fd, line);
+
+    if (sessions[fd].wants_to_leave)
+      return false;
   }
 
   return true;
