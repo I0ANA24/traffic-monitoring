@@ -8,6 +8,7 @@ void session_reset(int fd)
 {
   memset(&sessions[fd], 0, sizeof(sessions[fd]));
   line_buffer_init(&sessions[fd].incoming);
+  sessions[fd].speed = UNKNOWN_SPEED;
 }
 
 bool is_logged_in(int fd)
@@ -24,4 +25,13 @@ bool is_username_already_in_use(const char *user)
       return true;
 
   return false;
+}
+
+void send_to_all_logged_in(const char *line)
+{
+  int fd;
+
+  for (fd = 0; fd < FD_SETSIZE; fd++)
+    if (is_logged_in(fd))
+      send_line(fd, line);
 }

@@ -11,7 +11,6 @@
 #define MAX_WORDS 5 // RAPORT <tip> <strada> <numar> are cele mai multe cuvinte (4)
 #define MAX_SPEED 250
 #define INCIDENT_TYPES_COUNT 5
-#define CATEGORIES_COUNT 3
 
 static const char *incident_types[INCIDENT_TYPES_COUNT] = {"accident", "blocaj", "lucrari", "politie", "obstacol"};
 static const char *categories[CATEGORIES_COUNT] = {"vreme", "sport", "peco"};
