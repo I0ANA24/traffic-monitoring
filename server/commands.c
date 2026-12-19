@@ -16,6 +16,14 @@
 static const char *incident_types[INCIDENT_TYPES_COUNT] = {"accident", "blocaj", "lucrari", "politie", "obstacol"};
 static const char *categories[CATEGORIES_COUNT] = {"vreme", "sport", "peco"};
 
+static void handle_login(int fd, char *words[], int word_count);
+static void handle_viteza(int fd, char *words[], int word_count);
+static void handle_muta(int fd, char *words[], int word_count);
+static void handle_raport(int fd, char *words[], int word_count);
+static void handle_abonare(int fd, char *words[], int word_count);
+static void handle_dezabonare(int fd, char *words[], int word_count);
+static void handle_iesire(int fd, int word_count);
+
 static int split_words(char *line, char *words[]);
 static bool check_logged_in(int fd);
 static bool has_word_count(int fd, int word_count, int expected, const char *usage);
@@ -26,7 +34,6 @@ static bool check_speed(int fd, const char *text);
 static bool check_incident_type(int fd, const char *type);
 static bool check_category(int fd, const char *category);
 static void send_ok(int fd, const char *command);
-static void login_user(int fd, char *words[]);
 
 // recunoaste comanda dupa primul cuvant si raspunde clientului
 void process_client_line(int fd, const char *line)
@@ -34,7 +41,6 @@ void process_client_line(int fd, const char *line)
   char copy[LINE_BUFFER_SIZE]; // strtok modifica sirul, asa ca lucram pe o copie
   char *words[MAX_WORDS];
   int word_count;
-  char command[LINE_BUFFER_SIZE]; // pentru OK ABONARE <categorie>
 
   printf("[server] Clientul %d a trimis: %s\n", fd, line);
   fflush(stdout);
@@ -45,60 +51,110 @@ void process_client_line(int fd, const char *line)
     return;
 
   if (strcmp(words[0], "LOGIN") == 0)
-  {
-    if (has_word_count(fd, word_count, 4, "LOGIN <user> <strada> <numar>") &&
-        check_street_number(fd, words[3]))
-      login_user(fd, words);
-  }
+    handle_login(fd, words, word_count);
   else if (strcmp(words[0], "VITEZA") == 0)
-  {
-    if (check_logged_in(fd) &&
-        has_word_count(fd, word_count, 2, "VITEZA <kmh>") &&
-        check_speed(fd, words[1]))
-      send_ok(fd, "VITEZA");
-  }
+    handle_viteza(fd, words, word_count);
   else if (strcmp(words[0], "MUTA") == 0)
-  {
-    if (check_logged_in(fd) &&
-        has_word_count(fd, word_count, 3, "MUTA <strada> <numar>") &&
-        check_street_number(fd, words[2]))
-      send_ok(fd, "MUTA");
-  }
+    handle_muta(fd, words, word_count);
   else if (strcmp(words[0], "RAPORT") == 0)
-  {
-    if (check_logged_in(fd) &&
-        has_word_count(fd, word_count, 4, "RAPORT <tip> <strada> <numar>") &&
-        check_incident_type(fd, words[1]) &&
-        check_street_number(fd, words[3]))
-      send_ok(fd, "RAPORT");
-  }
+    handle_raport(fd, words, word_count);
   else if (strcmp(words[0], "ABONARE") == 0)
-  {
-    if (check_logged_in(fd) &&
-        has_word_count(fd, word_count, 2, "ABONARE <categorie>") &&
-        check_category(fd, words[1]))
-    {
-      snprintf(command, sizeof(command), "ABONARE %s", words[1]);
-      send_ok(fd, command);
-    }
-  }
+    handle_abonare(fd, words, word_count);
   else if (strcmp(words[0], "DEZABONARE") == 0)
-  {
-    if (check_logged_in(fd) &&
-        has_word_count(fd, word_count, 2, "DEZABONARE <categorie>") &&
-        check_category(fd, words[1]))
-    {
-      snprintf(command, sizeof(command), "DEZABONARE %s", words[1]);
-      send_ok(fd, command);
-    }
-  }
+    handle_dezabonare(fd, words, word_count);
   else if (strcmp(words[0], "IESIRE") == 0)
-  {
-    if (has_word_count(fd, word_count, 1, "IESIRE"))
-      send_ok(fd, "IESIRE");
-  }
+    handle_iesire(fd, word_count);
   else
     send_error(fd, "COMANDA_NECUNOSCUTA", "comanda necunoscuta");
+}
+
+static void handle_login(int fd, char *words[], int word_count)
+{
+  if (!has_word_count(fd, word_count, 4, "LOGIN <user> <strada> <numar>") ||
+      !check_street_number(fd, words[3]))
+    return;
+
+  if (is_logged_in(fd))
+  {
+    send_error(fd, "DEJA_AUTENTIFICAT", "esti deja autentificat");
+    return;
+  }
+
+  if (strlen(words[1]) > MAX_USERNAME_LENGTH)
+  {
+    send_error(fd, "VALOARE_INVALIDA", "numele are maxim 32 de caractere");
+    return;
+  }
+
+  if (is_username_already_in_use(words[1]))
+  {
+    send_error(fd, "USER_OCUPAT", "numele este deja folosit");
+    return;
+  }
+
+  snprintf(sessions[fd].user, sizeof(sessions[fd].user), "%s", words[1]);
+  snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", words[2]);
+  sessions[fd].number = atoi(words[3]);
+  sessions[fd].logged_in = true;
+
+  send_ok(fd, "LOGIN");
+}
+
+static void handle_viteza(int fd, char *words[], int word_count)
+{
+  if (check_logged_in(fd) &&
+      has_word_count(fd, word_count, 2, "VITEZA <kmh>") &&
+      check_speed(fd, words[1]))
+    send_ok(fd, "VITEZA");
+}
+
+static void handle_muta(int fd, char *words[], int word_count)
+{
+  if (check_logged_in(fd) &&
+      has_word_count(fd, word_count, 3, "MUTA <strada> <numar>") &&
+      check_street_number(fd, words[2]))
+    send_ok(fd, "MUTA");
+}
+
+static void handle_raport(int fd, char *words[], int word_count)
+{
+  if (check_logged_in(fd) &&
+      has_word_count(fd, word_count, 4, "RAPORT <tip> <strada> <numar>") &&
+      check_incident_type(fd, words[1]) &&
+      check_street_number(fd, words[3]))
+    send_ok(fd, "RAPORT");
+}
+
+static void handle_abonare(int fd, char *words[], int word_count)
+{
+  char command[LINE_BUFFER_SIZE];
+
+  if (check_logged_in(fd) &&
+      has_word_count(fd, word_count, 2, "ABONARE <categorie>") &&
+      check_category(fd, words[1]))
+  {
+    snprintf(command, sizeof(command), "ABONARE %s", words[1]);
+    send_ok(fd, command);
+  }
+}
+
+static void handle_dezabonare(int fd, char *words[], int word_count)
+{
+  char command[LINE_BUFFER_SIZE];
+
+  if (check_logged_in(fd) &&
+      has_word_count(fd, word_count, 2, "DEZABONARE <categorie>") &&
+      check_category(fd, words[1]))
+  {
+    snprintf(command, sizeof(command), "DEZABONARE %s", words[1]);
+    send_ok(fd, command);
+  }
+}
+
+static void handle_iesire(int fd, int word_count)
+{
+  if (has_word_count(fd, word_count, 1, "IESIRE"))
+    send_ok(fd, "IESIRE");
 }
 
 // imparte linia in cuvinte separate prin spatii si intoarce cate cuvinte sunt
@@ -225,34 +281,6 @@ static void send_ok(int fd, const char *command)
 
   snprintf(reply, sizeof(reply), "OK %s", command);
   send_line(fd, reply);
-}
-
-static void login_user(int fd, char *words[])
-{
-  if (is_logged_in(fd))
-  {
-    send_error(fd, "DEJA_AUTENTIFICAT", "esti deja autentificat");
-    return;
-  }
-
-  if (strlen(words[1]) > MAX_USERNAME_LENGTH)
-  {
-    send_error(fd, "VALOARE_INVALIDA", "numele are maxim 32 de caractere");
-    return;
-  }
-
-  if (is_username_already_in_use(words[1]))
-  {
-    send_error(fd, "USER_OCUPAT", "numele este deja folosit");
-    return;
-  }
-
-  snprintf(sessions[fd].user, sizeof(sessions[fd].user), "%s", words[1]);
-  snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", words[2]);
-  sessions[fd].number = atoi(words[3]);
-  sessions[fd].logged_in = true;
-
-  send_ok(fd, "LOGIN");
 }
 
 // EROARE <cod> <text>
