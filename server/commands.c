@@ -226,6 +226,12 @@ static void login_user(int fd, char *words[])
     return;
   }
 
+  if (is_user_connected(words[1]))
+  {
+    send_error(fd, "USER_OCUPAT", "numele este deja folosit");
+    return;
+  }
+
   snprintf(sessions[fd].user, sizeof(sessions[fd].user), "%s", words[1]);
   snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", words[2]);
   sessions[fd].number = atoi(words[3]);
