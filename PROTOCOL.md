@@ -1,278 +1,278 @@
-# Protocol - Monitorizarea traficului
+# Protocol - Traffic monitoring
 
-Cuprins:
-1. Reguli generale
-2. Lista mesajelor
-3. Autentificare
-4. Mesaje client -> server
-5. Mesaje server -> client
-6. Calculul limitei de viteza
-7. Exemplu de sesiune
-8. Comenzile din client
+Contents:
+1. General rules
+2. List of messages
+3. Authentication
+4. Client -> server messages
+5. Server -> client messages
+6. Speed limit calculation
+7. Example session
+8. Client commands
 
 
-## 1. Reguli generale
+## 1. General rules
 
-### 1.1 Conexiunea
-- protocol de transport: TCP
+### 1.1 The connection
+- transport protocol: TCP
 - port: 2728
-- fiecare client ramane conectat pana iese din aplicatie
+- each client stays connected until it exits the application
 
-### 1.2 Formatul mesajelor
-- text simplu, fara diacritice
-- un mesaj = o linie, terminata cu '\n' (asa stim unde se termina un mesaj, pentru ca TCP poate lipi mai multe mesaje intr-un singur read)
-- maxim 256 de caractere pe mesaj
-- campurile sunt separate printr-un spatiu
-- primul cuvant e tipul mesajului, scris cu litere mari
-- doar ultimul camp (textul liber de la stiri sau erori) poate contine spatii
+### 1.2 Message format
+- plain ASCII text
+- one message = one line, ending with '\n' (this is how we know where a message ends, because TCP can join several messages in a single read)
+- at most 256 characters per message
+- fields are separated by one space
+- the first word is the message type, written in capital letters
+- only the last field (the free text in news or errors) can contain spaces
 
-### 1.3 Valori permise
-- `<user>`: fara spatii, maxim 32 de caractere, unic pe server
-- `<strada>`: fara spatii, cuvintele se leaga cu '-' (ex: Alexandru-Cel-Bun); trebuie sa existe in strazi.txt
-- `<numar>`: numar intreg >= 1
-- `<kmh>`: viteza in km/h, intre 0 si 250
-- `<categorie>`: vreme, sport, peco
-- `<tip>`: tipul incidentului; accident, blocaj, lucrari, politie, obstacol
+### 1.3 Allowed values
+- `<user>`: no spaces, at most 32 characters, unique on the server
+- `<street>`: no spaces, words are joined with '-' (e.g. Alexandru-Cel-Bun); must exist in streets.txt
+- `<number>`: integer >= 1
+- `<kmh>`: speed in km/h, between 0 and 250
+- `<category>`: weather, sports, fuel
+- `<type>`: the incident type; accident, jam, roadwork, police, obstacle
 
-### 1.4 Raspunsuri
-- la fiecare comanda a clientului, serverul raspunde cu OK sau EROARE
-- exceptie: la VITEZA serverul raspunde cu LIMITA
-- serverul poate trimite si mesaje necerute (LIMITA, INCIDENT, STIRE), in orice moment; clientul nu trebuie sa presupuna ca urmatoarea linie primita e raspunsul la comanda lui
+### 1.4 Replies
+- the server replies to every client command with OK or ERROR
+- exception: the server replies to SPEED with LIMIT
+- the server can also send unrequested messages (LIMIT, INCIDENT, NEWS) at any time; the client must not assume that the next line it receives is the reply to its command
 
 
-## 2. Lista mesajelor
+## 2. List of messages
 
 Client -> server:
 
-| Mesaj | Cand se trimite |
+| Message | When it is sent |
 |---|---|
-| LOGIN <user> <strada> <numar> | la conectare |
-| VITEZA <kmh> | automat, la fiecare 60 s |
-| MUTA <strada> <numar> | soferul schimba strada |
-| RAPORT <tip> <strada> <numar> | soferul anunta un incident |
-| ABONARE <categorie> | soferul se aboneaza la stiri |
-| DEZABONARE <categorie> | soferul se dezaboneaza |
-| IESIRE | soferul iese din aplicatie |
+| LOGIN <user> <street> <number> | on connecting |
+| SPEED <kmh> | automatically, every 60 s |
+| MOVE <street> <number> | the driver changes street |
+| REPORT <type> <street> <number> | the driver reports an incident |
+| SUBSCRIBE <category> | the driver subscribes to news |
+| UNSUBSCRIBE <category> | the driver unsubscribes |
+| EXIT | the driver exits the application |
 
 Server -> client:
 
-| Mesaj | Cand se trimite |
+| Message | When it is sent |
 |---|---|
-| OK <comanda> | comanda a reusit |
-| EROARE <cod> <text> | comanda nu a reusit |
-| LIMITA <strada> <kmh> <motiv> | dupa LOGIN, MUTA, VITEZA si cand se schimba limita pe strada |
-| INCIDENT <tip> <strada> <numar> <user> | dupa un RAPORT, la toti clientii |
-| STIRE <categorie> <text> | la fiecare 2 minute si dupa ABONARE, doar abonatilor |
+| OK <command> | the command succeeded |
+| ERROR <code> <text> | the command failed |
+| LIMIT <street> <kmh> <reason> | after LOGIN, MOVE, SPEED and when the limit on the street changes |
+| INCIDENT <type> <street> <number> <user> | after a REPORT, to all clients |
+| NEWS <category> <text> | every 2 minutes and after SUBSCRIBE, only to subscribers |
 
 
-## 3. Autentificare
+## 3. Authentication
 
-Un client poate fi in doua stari:
+A client can be in one of two states:
 
-1. neautentificat - imediat dupa conectare
-   - accepta doar LOGIN si IESIRE
-   - la orice alta comanda: EROARE NEAUTENTIFICAT
-   - nu primeste mesaje necerute de la server
-2. autentificat - dupa un LOGIN reusit
-   - accepta toate comenzile in afara de LOGIN
-   - la un al doilea LOGIN: EROARE DEJA_AUTENTIFICAT
+1. not authenticated - right after connecting
+   - accepts only LOGIN and EXIT
+   - any other command gets: ERROR NOT_AUTHENTICATED
+   - receives no unrequested messages from the server
+2. authenticated - after a successful LOGIN
+   - accepts all commands except LOGIN
+   - a second LOGIN gets: ERROR ALREADY_AUTHENTICATED
 
 
-## 4. Mesaje client -> server
+## 4. Client -> server messages
 
 ### 4.1 LOGIN
-- format: `LOGIN <user> <strada> <numar>`
-- cand: primul mesaj dupa conectare
-- ce face serverul:
-  1. retine clientul (nume, strada, numar, fara abonamente)
-  2. raspunde cu OK LOGIN
-  3. trimite LIMITA pentru strada clientului
-- erori: FORMAT, VALOARE_INVALIDA (nume prea lung), USER_OCUPAT, STRADA_NECUNOSCUTA, DEJA_AUTENTIFICAT
+- format: `LOGIN <user> <street> <number>`
+- when: the first message after connecting
+- what the server does:
+  1. remembers the client (name, street, number, no subscriptions)
+  2. replies with OK LOGIN
+  3. sends LIMIT for the client's street
+- errors: FORMAT, INVALID_VALUE (name too long), USERNAME_TAKEN, UNKNOWN_STREET, ALREADY_AUTHENTICATED
 
-### 4.2 VITEZA
-- format: `VITEZA <kmh>`
-- cand: automat, la fiecare 60 de secunde (soferul nu face nimic)
-- ce face serverul:
-  1. salveaza viteza clientului
-  2. verifica daca e blocaj pe strada clientului (vezi sectiunea 6)
-  3. raspunde cu LIMITA
-- erori: FORMAT, VALOARE_INVALIDA, NEAUTENTIFICAT
-- de ce nu trimit si strada: serverul o stie deja de la LOGIN sau MUTA. Altfel ar putea aparea situatia in care strada din VITEZA nu se potriveste cu cea retinuta de server.
+### 4.2 SPEED
+- format: `SPEED <kmh>`
+- when: automatically, every 60 seconds (the driver does nothing)
+- what the server does:
+  1. saves the client's speed
+  2. checks whether there is a traffic jam on the client's street (see section 6)
+  3. replies with LIMIT
+- errors: FORMAT, INVALID_VALUE, NOT_AUTHENTICATED
+- why the street is not sent too: the server already knows it from LOGIN or MOVE. Otherwise the street in SPEED could differ from the one the server remembers.
 
-### 4.3 MUTA
-- format: `MUTA <strada> <numar>`
-- cand: soferul schimba strada pe care se afla
-- ce face serverul:
-  1. actualizeaza pozitia clientului
-  2. raspunde cu OK MUTA
-  3. trimite LIMITA pentru noua strada
-- erori: FORMAT, STRADA_NECUNOSCUTA, NEAUTENTIFICAT
+### 4.3 MOVE
+- format: `MOVE <street> <number>`
+- when: the driver changes the street they are on
+- what the server does:
+  1. updates the client's position
+  2. replies with OK MOVE
+  3. sends LIMIT for the new street
+- errors: FORMAT, UNKNOWN_STREET, NOT_AUTHENTICATED
 
-### 4.4 RAPORT
-- format: `RAPORT <tip> <strada> <numar>`
-- cand: soferul anunta un incident
-- ce face serverul:
-  1. raspunde cu OK RAPORT celui care a trimis
-  2. scrie incidentul in incidente.log
-  3. trimite INCIDENT la toti clientii autentificati (inclusiv celui care l-a raportat)
-  4. daca se schimba limita pe strada respectiva, trimite LIMITA clientilor de pe strada aceea
-- erori: FORMAT, VALOARE_INVALIDA (tip necunoscut), STRADA_NECUNOSCUTA, NEAUTENTIFICAT
+### 4.4 REPORT
+- format: `REPORT <type> <street> <number>`
+- when: the driver reports an incident
+- what the server does:
+  1. replies with OK REPORT to the sender
+  2. writes the incident in incidents.log
+  3. sends INCIDENT to all authenticated clients (including the one who reported it)
+  4. if the limit on that street changes, sends LIMIT to the clients on that street
+- errors: FORMAT, INVALID_VALUE (unknown type), UNKNOWN_STREET, NOT_AUTHENTICATED
 
-### 4.5 ABONARE
-- format: `ABONARE <categorie>`
-- cand: soferul vrea sa primeasca stiri dintr-o categorie
-- ce face serverul:
-  1. marcheaza categoria pentru client
-  2. raspunde cu OK ABONARE <categorie>
-  3. trimite imediat ultimele 2 stiri din categoria respectiva
-- observatii: un client se poate abona la mai multe categorii, sunt independente. Daca era deja abonat, raspunsul e tot OK.
-- erori: FORMAT, CATEGORIE_NECUNOSCUTA, NEAUTENTIFICAT
+### 4.5 SUBSCRIBE
+- format: `SUBSCRIBE <category>`
+- when: the driver wants to receive news from a category
+- what the server does:
+  1. marks the category for the client
+  2. replies with OK SUBSCRIBE <category>
+  3. immediately sends the latest 2 news items from that category
+- notes: a client can subscribe to several categories, they are independent. If the client was already subscribed, the reply is still OK.
+- errors: FORMAT, UNKNOWN_CATEGORY, NOT_AUTHENTICATED
 
-### 4.6 DEZABONARE
-- format: `DEZABONARE <categorie>`
-- cand: soferul nu mai vrea stiri din categoria respectiva
-- ce face serverul:
-  1. scoate categoria de la client
-  2. raspunde cu OK DEZABONARE <categorie>
-- observatii: daca nu era abonat, raspunsul e tot OK
-- erori: FORMAT, CATEGORIE_NECUNOSCUTA, NEAUTENTIFICAT
+### 4.6 UNSUBSCRIBE
+- format: `UNSUBSCRIBE <category>`
+- when: the driver no longer wants news from that category
+- what the server does:
+  1. removes the category from the client
+  2. replies with OK UNSUBSCRIBE <category>
+- notes: if the client was not subscribed, the reply is still OK
+- errors: FORMAT, UNKNOWN_CATEGORY, NOT_AUTHENTICATED
 
-### 4.7 IESIRE
-- format: `IESIRE`
-- cand: soferul iese din aplicatie
-- ce face serverul:
-  1. raspunde cu OK IESIRE
-  2. inchide conexiunea
-  3. sterge clientul din lista
-- observatii: daca clientul se inchide brusc (read intoarce 0 pe server), serverul face pasii 2 si 3
+### 4.7 EXIT
+- format: `EXIT`
+- when: the driver exits the application
+- what the server does:
+  1. replies with OK EXIT
+  2. closes the connection
+  3. removes the client from the list
+- notes: if the client closes suddenly (read returns 0 on the server), the server does steps 2 and 3
 
 
-## 5. Mesaje server -> client
+## 5. Server -> client messages
 
 ### 5.1 OK
-- format: `OK <comanda>`
-- cand: comanda clientului a reusit
-- exemple: OK LOGIN, OK ABONARE vreme
+- format: `OK <command>`
+- when: the client's command succeeded
+- examples: OK LOGIN, OK SUBSCRIBE weather
 
-### 5.2 EROARE
-- format: `EROARE <cod> <text>`
-- cand: comanda clientului nu a reusit; textul e o explicatie pentru utilizator
-- coduri:
+### 5.2 ERROR
+- format: `ERROR <code> <text>`
+- when: the client's command failed; the text is an explanation for the user
+- codes:
 
-| Cod | Cand apare |
+| Code | When it appears |
 |---|---|
-| COMANDA_NECUNOSCUTA | primul cuvant nu e o comanda cunoscuta |
-| FORMAT | prea multe/prea putine campuri, sau text in loc de numar |
-| VALOARE_INVALIDA | viteza in afara intervalului, tip de incident necunoscut sau nume mai lung de 32 de caractere |
-| NEAUTENTIFICAT | comanda trimisa inainte de LOGIN |
-| DEJA_AUTENTIFICAT | LOGIN trimis a doua oara |
-| USER_OCUPAT | mai e conectat cineva cu acelasi nume |
-| STRADA_NECUNOSCUTA | strada nu e in strazi.txt |
-| CATEGORIE_NECUNOSCUTA | alta categorie decat vreme, sport, peco |
+| UNKNOWN_COMMAND | the first word is not a known command |
+| FORMAT | too many/too few fields, or text instead of a number |
+| INVALID_VALUE | speed out of range, unknown incident type or a name longer than 32 characters |
+| NOT_AUTHENTICATED | command sent before LOGIN |
+| ALREADY_AUTHENTICATED | LOGIN sent a second time |
+| USERNAME_TAKEN | someone with the same name is already connected |
+| UNKNOWN_STREET | the street is not in streets.txt |
+| UNKNOWN_CATEGORY | a category other than weather, sports, fuel |
 
-### 5.3 LIMITA
-- format: `LIMITA <strada> <kmh> <motiv>`
-- `<motiv>`: normal, incident sau blocaj
-- cand:
-  1. dupa LOGIN si dupa MUTA
-  2. ca raspuns la fiecare VITEZA. Cum clientul trimite viteza la fiecare minut, primeste si limita la fiecare minut, fara sa am nevoie de un timer separat pe server pentru fiecare client.
-  3. fara sa fie cerut, tuturor clientilor de pe o strada, atunci cand limita pe strada aceea se schimba (incident nou, incident expirat, blocaj aparut sau disparut)
-- ce face clientul: tine minte limita si il avertizeaza pe sofer daca merge mai repede
+### 5.3 LIMIT
+- format: `LIMIT <street> <kmh> <reason>`
+- `<reason>`: normal, incident or jam
+- when:
+  1. after LOGIN and after MOVE
+  2. as the reply to every SPEED. Since the client sends its speed every minute, it also gets the limit every minute, without the server needing a separate timer for each client.
+  3. unrequested, to all clients on a street, when the limit on that street changes (new incident, expired incident, traffic jam started or cleared)
+- what the client does: remembers the limit and warns the driver if they go faster
 
 ### 5.4 INCIDENT
-- format: `INCIDENT <tip> <strada> <numar> <user>`
-- cand: imediat dupa un RAPORT corect
-- cui: tuturor clientilor autentificati; `<user>` e cel care a raportat
+- format: `INCIDENT <type> <street> <number> <user>`
+- when: right after a correct REPORT
+- to whom: all authenticated clients; `<user>` is the one who reported it
 
-### 5.5 STIRE
-- format: `STIRE <categorie> <text>`
-- cand:
-  1. la fiecare 2 minute: cate o stire (cea mai noua) din fiecare categorie la care e abonat clientul
-  2. dupa ABONARE: ultimele 2 stiri din categoria aleasa
-- cui: doar clientilor abonati la categoria respectiva
-- de unde vin stirile: din vreme.txt, sport.txt si peco.txt. Serverul le citeste la pornire si la fiecare 2 minute trece la urmatoarea linie din fiecare fisier, ca si cum ar fi aparut o stire noua.
+### 5.5 NEWS
+- format: `NEWS <category> <text>`
+- when:
+  1. every 2 minutes: one news item (the newest) from each category the client is subscribed to
+  2. after SUBSCRIBE: the latest 2 news items from the chosen category
+- to whom: only to clients subscribed to that category
+- where the news comes from: weather.txt, sports.txt and fuel.txt. The server reads them at startup and every 2 minutes moves on to the next line in each file, as if a new news item had appeared.
 
 
-## 6. Calculul limitei de viteza
+## 6. Speed limit calculation
 
-### 6.1 Fisierul strazi.txt
-Fiecare linie are forma: `<strada> <limita_normala>`
+### 6.1 The streets.txt file
+Each line has the form: `<street> <normal_limit>`
 
-Exemplu:
+Example:
 
     Lapusneanu 50
     Copou 50
     Bd-Independentei 60
     Centura 90
 
-### 6.2 Reguli
-Serverul verifica in ordinea asta si se opreste la prima regula care se potriveste:
+### 6.2 Rules
+The server checks in this order and stops at the first rule that matches:
 
-1. incident activ pe strada -> limita = 30 (sau limita normala, daca e mai mica)
-2. blocaj: cel putin 2 clienti pe strada si media vitezelor lor sub 10 km/h -> limita = 20 (sau limita normala, daca e mai mica)
-3. altfel -> limita normala
+1. active incident on the street -> limit = 30 (or the normal limit, if it is lower)
+2. traffic jam: at least 2 clients on the street and the average of their speeds below 10 km/h -> limit = 20 (or the normal limit, if it is lower)
+3. otherwise -> the normal limit
 
-Un incident expira dupa 10 minute.
+An incident expires after 10 minutes.
 
-### 6.3 Cand se recalculeaza
-- dupa RAPORT, VITEZA si MUTA
-- cand expira un incident
-- cand iese un client
+### 6.3 When it is recalculated
+- after REPORT, SPEED and MOVE
+- when an incident expires
+- when a client exits
 
-Daca limita s-a schimbat, serverul trimite LIMITA clientilor de pe strada respectiva.
+If the limit changed, the server sends LIMIT to the clients on that street.
 
 
-## 7. Exemplu de sesiune
+## 7. Example session
 
 C = client, S = server
 
     C: LOGIN ana Lapusneanu 20
     S: OK LOGIN
-    S: LIMITA Lapusneanu 50 normal
-    C: ABONARE vreme
-    S: OK ABONARE vreme
-    S: STIRE vreme Iasi: 3 grade, ceata dimineata
-    S: STIRE vreme Iasi: 5 grade, cer partial noros
-    C: VITEZA 45
-    S: LIMITA Lapusneanu 50 normal
+    S: LIMIT Lapusneanu 50 normal
+    C: SUBSCRIBE weather
+    S: OK SUBSCRIBE weather
+    S: NEWS weather Iasi: 3 degrees, morning fog
+    S: NEWS weather Iasi: 5 degrees, partly cloudy
+    C: SPEED 45
+    S: LIMIT Lapusneanu 50 normal
 
-    (alt client, bogdan, trimite RAPORT accident Lapusneanu 73)
+    (another client, bogdan, sends REPORT accident Lapusneanu 73)
 
     S: INCIDENT accident Lapusneanu 73 bogdan
-    S: LIMITA Lapusneanu 30 incident
+    S: LIMIT Lapusneanu 30 incident
 
-    (dupa 2 minute)
+    (after 2 minutes)
 
-    S: STIRE vreme Iasi: 4 grade, vant puternic
-    C: MUTA Copou 5
-    S: OK MUTA
-    S: LIMITA Copou 50 normal
-    C: RAPORT meteorit Copou 5
-    S: EROARE VALOARE_INVALIDA tip de incident necunoscut
-    C: IESIRE
-    S: OK IESIRE
+    S: NEWS weather Iasi: 4 degrees, strong wind
+    C: MOVE Copou 5
+    S: OK MOVE
+    S: LIMIT Copou 50 normal
+    C: REPORT meteorite Copou 5
+    S: ERROR INVALID_VALUE unknown incident type
+    C: EXIT
+    S: OK EXIT
 
 
-## 8. Comenzile din client
+## 8. Client commands
 
-Asta nu tine de protocol, e doar ce scrie soferul in terminal.
+This is not part of the protocol, it is only what the driver types in the terminal.
 
-### 8.1 Pornire
-Datele pentru LOGIN se dau ca argumente:
+### 8.1 Starting
+The data for LOGIN is given as arguments:
 
-    ./client <ip> <port> <user> <strada> <numar>
+    ./client <ip> <port> <user> <street> <number>
 
-### 8.2 Comenzi
-Se scriu cu litere mici, iar clientul trimite mesajul corespunzator:
+### 8.2 Commands
+They are written in lowercase, and the client sends the matching message:
 
-| Comanda | Ce trimite |
+| Command | What it sends |
 |---|---|
-| raport <tip> <strada> <numar> | RAPORT |
-| muta <strada> <numar> | MUTA |
-| abonare <categorie> | ABONARE |
-| dezabonare <categorie> | DEZABONARE |
-| viteza <kmh> | nimic acum; schimba viteza care va fi trimisa la urmatorul VITEZA automat |
-| iesire | IESIRE |
+| report <type> <street> <number> | REPORT |
+| move <street> <number> | MOVE |
+| subscribe <category> | SUBSCRIBE |
+| unsubscribe <category> | UNSUBSCRIBE |
+| speed <kmh> | nothing right away; changes the speed that will be sent with the next automatic SPEED |
+| exit | EXIT |
 
-### 8.3 Afisare
-Ce vine de la server se afiseaza mai frumos. De exemplu "LIMITA Lapusneanu 30 incident" apare ca "Limita de viteza pe Lapusneanu este de max 30 km/h (incident)".
+### 8.3 Display
+What comes from the server is displayed in a friendlier way. For example "LIMIT Lapusneanu 30 incident" is shown as "The speed limit on Lapusneanu is at most 30 km/h (incident)".

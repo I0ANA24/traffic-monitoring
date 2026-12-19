@@ -1,0 +1,48 @@
+title Traffic monitoring - typical session
+
+participant "Client A (ana)" as A
+participant "Server" as S
+participant "Client B (bogdan)" as B
+
+A->S: connect() TCP, port 2728
+A->S: LOGIN ana Lapusneanu 20
+S->A: OK LOGIN
+S->A: LIMIT Lapusneanu 50 normal
+
+B->S: connect() TCP, port 2728
+B->S: LOGIN bogdan Lapusneanu 70
+S->B: OK LOGIN
+S->B: LIMIT Lapusneanu 50 normal
+
+A->S: SUBSCRIBE weather
+S->A: OK SUBSCRIBE weather
+S->A: NEWS weather Iasi: 3 degrees, fog
+S->A: NEWS weather Iasi: 5 degrees, cloudy
+
+loop every 60 s
+A->S: SPEED 45
+S->A: LIMIT Lapusneanu 50 normal
+end
+
+B->S: REPORT accident Lapusneanu 73
+S->B: OK REPORT
+note over S: writes to incidents.log\nrecalculates the limit
+S->A: INCIDENT accident Lapusneanu 73 bogdan
+S->B: INCIDENT accident Lapusneanu 73 bogdan
+S->A: LIMIT Lapusneanu 30 incident
+S->B: LIMIT Lapusneanu 30 incident
+
+A->S: MOVE Copou 5
+S->A: OK MOVE
+S->A: LIMIT Copou 50 normal
+
+loop every 2 min
+S->A: NEWS weather Iasi: 4 degrees, windy
+end
+
+A->S: UNSUBSCRIBE weather
+S->A: OK UNSUBSCRIBE weather
+
+A->S: EXIT
+S->A: OK EXIT
+note over S: close(), removes client A

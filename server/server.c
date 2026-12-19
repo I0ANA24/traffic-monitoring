@@ -30,7 +30,7 @@ int main(void)
   fd_set ready_fds;
   int fd;
 
-  // write() intoarce -1 daca clientul s-a inchis
+  // write() returns -1 if the client has closed
   signal(SIGPIPE, SIG_IGN);
 
   listen_fd = create_listen_socket(SERVER_PORT);
@@ -41,25 +41,25 @@ int main(void)
   FD_SET(listen_fd, &watched_fds);
   max_fd = listen_fd;
 
-  printf("[server] Asteptam la portul %d...\n", SERVER_PORT);
+  printf("[server] Waiting on port %d...\n", SERVER_PORT);
   fflush(stdout);
 
   while (true)
   {
-    ready_fds = watched_fds; // copie pentru select()
+    ready_fds = watched_fds; // copy for select()
 
     if (select(max_fd + 1, &ready_fds, NULL, NULL, NULL) < 0)
     {
-      perror("[server] Eroare la select()");
+      perror("[server] Error in select()");
       return 1;
     }
 
-    if (FD_ISSET(listen_fd, &ready_fds)) // ajunge un nou client
+    if (FD_ISSET(listen_fd, &ready_fds)) // a new client arrives
       accept_new_client();
 
     for (fd = 0; fd <= max_fd; fd++)
     {
-      if (fd != listen_fd && FD_ISSET(fd, &ready_fds)) // clientul are ceva de transmis
+      if (fd != listen_fd && FD_ISSET(fd, &ready_fds)) // the client has something to send
       {
         if (!read_from_client(fd))
           disconnect_client(fd);
@@ -68,7 +68,7 @@ int main(void)
   }
 }
 
-// socket + bind + listen; intoarce descriptorul sau -1 la eroare
+// socket + bind + listen; returns the descriptor or -1 on error
 static int create_listen_socket(uint16_t port)
 {
   struct sockaddr_in server_addr;
@@ -77,11 +77,11 @@ static int create_listen_socket(uint16_t port)
 
   if ((socket_fd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
   {
-    perror("[server] Eroare la socket()");
+    perror("[server] Error in socket()");
     return -1;
   }
 
-  // permite repornirea serverului imediat pe acelasi port
+  // allows restarting the server right away on the same port
   setsockopt(socket_fd, SOL_SOCKET, SO_REUSEADDR, &reuse_addr, sizeof(reuse_addr));
 
   memset(&server_addr, 0, sizeof(server_addr));
@@ -91,14 +91,14 @@ static int create_listen_socket(uint16_t port)
 
   if (bind(socket_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) == -1)
   {
-    perror("[server] Eroare la bind()");
+    perror("[server] Error in bind()");
     close(socket_fd);
     return -1;
   }
 
   if (listen(socket_fd, LISTEN_BACKLOG) == -1)
   {
-    perror("[server] Eroare la listen()");
+    perror("[server] Error in listen()");
     close(socket_fd);
     return -1;
   }
@@ -106,7 +106,7 @@ static int create_listen_socket(uint16_t port)
   return socket_fd;
 }
 
-// accepta un client nou si il adauga in lista
+// accepts a new client and adds it to the list
 static void accept_new_client(void)
 {
   struct sockaddr_in client_addr;
@@ -116,7 +116,7 @@ static void accept_new_client(void)
   client_fd = accept(listen_fd, (struct sockaddr *)&client_addr, &client_addr_length);
   if (client_fd < 0)
   {
-    perror("[server] Eroare la accept()");
+    perror("[server] Error in accept()");
     return;
   }
 
@@ -125,22 +125,22 @@ static void accept_new_client(void)
     max_fd = client_fd;
   session_reset(client_fd);
 
-  printf("[server] S-a conectat clientul %d, de la %s:%d.\n",
+  printf("[server] Client %d connected from %s:%d.\n",
          client_fd, inet_ntoa(client_addr.sin_addr), ntohs(client_addr.sin_port));
   fflush(stdout);
 }
 
 static void disconnect_client(int fd)
 {
-  printf("[server] S-a deconectat clientul %d.\n", fd);
+  printf("[server] Client %d disconnected.\n", fd);
   fflush(stdout);
   close(fd);
   FD_CLR(fd, &watched_fds);
   session_reset(fd);
 }
 
-// citeste ce a trimis clientul si proceseaza fiecare linie completa
-// intoarce true daca conexiunea ramane deschisa, false daca trebuie inchisa
+// reads what the client sent and processes each complete line
+// returns true if the connection stays open, false if it has to be closed
 static bool read_from_client(int fd)
 {
   struct line_buffer *incoming = &sessions[fd].incoming;
@@ -151,16 +151,16 @@ static bool read_from_client(int fd)
   bytes_read = line_buffer_read_from(incoming, fd);
   if (bytes_read < 0)
   {
-    perror("[server] Eroare la read() de la client");
+    perror("[server] Error in read() from client");
     return false;
   }
-  if (bytes_read == 0) // clientul a inchis conexiunea
+  if (bytes_read == 0) // the client closed the connection
     return false;
 
   while ((status = line_buffer_pop_line(incoming, line, sizeof(line))) != LINE_INCOMPLETE)
   {
     if (status == LINE_TOO_LONG)
-      send_error(fd, "FORMAT", "mesaj prea lung");
+      send_error(fd, "FORMAT", "message too long");
     else
       process_client_line(fd, line);
 

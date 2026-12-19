@@ -9,7 +9,7 @@
 #include "protocol.h"
 #include <stdbool.h>
 
-// datele pe care serverul le tine pentru fiecare conexiune
+// the data the server keeps for each connection
 struct session
 {
   struct line_buffer incoming;
@@ -22,10 +22,10 @@ struct session
   bool wants_to_leave;
 };
 
-// sessions[fd] = sesiunea clientului cu descriptorul fd
+// sessions[fd] = the session of the client with descriptor fd
 extern struct session sessions[FD_SETSIZE];
 
-// goleste sesiunea: la conectarea si la deconectarea unui client
+// clears the session: when a client connects and when it disconnects
 void session_reset(int fd);
 
 bool is_logged_in(int fd);
