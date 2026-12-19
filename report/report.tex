@@ -1,0 +1,471 @@
+\documentclass[runningheads]{llncs}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{positioning,fit,arrows.meta}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Traffic Monitoring}
+\author{Franț Ioana}
+\institute{Faculty of Computer Science, ``Alexandru Ioan Cuza'' University of Iași}
+\maketitle
+
+\section{Introduction}
+
+The project is a client/server system for traffic monitoring. The server keeps
+track of the connected drivers and of the street each of them is on, and the
+clients are the applications running in the cars. Goals:
+\begin{itemize}
+  \item the client automatically sends the current speed, once a minute;
+  \item the server computes the speed limit on each street, based on
+        incidents and traffic jams, and sends it to the drivers on that street;
+  \item an incident reported by a driver is sent to all clients;
+  \item subscribed drivers receive news about the weather, sports and fuel prices.
+\end{itemize}
+
+\section{Applied Technologies}
+
+\paragraph{TCP~\cite{rfc9293}.} The server sends unrequested messages
+(incidents, limits, news) at any time, so it needs an open connection with each
+client; TCP provides one and signals disconnection (\texttt{read()} returns 0).
+A lost incident or limit means wrong information for the driver, and TCP
+guarantees delivery and ordering. With UDP~\cite{rfc768} these would have to be
+implemented by hand (acknowledgements, retransmissions). The amount of data is
+small, so the extra cost of TCP does not matter. Since TCP is a byte stream with
+no boundaries between messages, each message ends with
+\texttt{\textbackslash n} and each side collects the bytes in a buffer until
+the first \texttt{\textbackslash n}.
+
+\paragraph{Concurrency with \texttt{select()}~\cite{selectman,course}.} The
+server handles all clients in a single process, through I/O multiplexing. The
+state (clients, incidents, limits) is shared by all clients: with
+\texttt{fork()} it would not be shared, and with threads it would need mutexes.
+Broadcasting a message comes down to going through the descriptors, and the
+\texttt{select()} timeout allows periodic tasks (news, incident expiry) without
+extra threads. The client also uses \texttt{select()}, on the keyboard and the
+socket, to display the server's messages while the driver is typing.
+
+\paragraph{Text protocol.} Messages are lines of text, so they can be tested
+with \texttt{nc} and read directly in Wireshark~\cite{wireshark}. The
+application is written in C, with POSIX sockets, on Linux.
+
+\section{Application Structure}
+
+\subsection{Modelling Concepts}
+\begin{itemize}
+  \item \textbf{client/server}: one central server and several clients
+        connected at the same time over TCP;
+  \item \textbf{I/O multiplexing}: a single \texttt{select()} loop on the
+        server handles new connections, client messages and periodic tasks;
+  \item \textbf{message framing}: each connection has a line buffer; a message
+        is processed only after it has fully arrived (up to
+        \texttt{\textbackslash n}). A line longer than 256 characters is
+        discarded, and the client receives \texttt{ERROR FORMAT};
+  \item \textbf{state machine}: a client is either not authenticated or
+        authenticated, and the accepted commands depend on the state;
+  \item \textbf{broadcast}: incidents are sent to all authenticated clients,
+        and limits to all clients on the street in question;
+  \item \textbf{publish/subscribe}: the news from a category reaches only its
+        subscribers;
+  \item \textbf{periodic events}: the client sends its speed every 60\,s, and
+        the server sends news every 2 minutes and drops incidents older than 10
+        minutes.
+\end{itemize}
+
+\subsection{The Server}
+\begin{itemize}
+  \item \texttt{server.c}: creates the socket (\texttt{socket}, \texttt{bind},
+        \texttt{listen}), runs the \texttt{select()} loop, accepts and
+        disconnects clients. Clients are kept in an array indexed by
+        descriptor;
+  \item \texttt{line\_io.c}: the line buffer of each connection and the send
+        function, which repeats \texttt{write()} until the whole message is
+        sent;
+  \item \texttt{commands.c}: splits the line into words, recognizes the
+        command, validates the parameters and replies with \texttt{OK} or
+        \texttt{ERROR}.
+\end{itemize}
+Data kept by the server:
+\begin{itemize}
+  \item \textbf{client}: descriptor, buffer, state, name, street, number, last
+        speed, subscriptions;
+  \item \textbf{street}: name, normal limit (from \texttt{streets.txt}),
+        current limit;
+  \item \textbf{incident}: type, street, number, author, time of the report;
+  \item \textbf{news}: the lines from \texttt{weather.txt},
+        \texttt{sports.txt}, \texttt{fuel.txt} and the index of the current
+        news item in each category.
+\end{itemize}
+Incidents are also appended to \texttt{incidents.log}.
+
+\subsection{The Client}
+\begin{itemize}
+  \item a \texttt{select()} loop on the keyboard and the socket, with a timeout
+        for sending the speed automatically every 60\,s;
+  \item translates the driver's commands (lowercase) into protocol messages.
+        The \texttt{speed <kmh>} command only changes the local value, which
+        will be sent with the next \texttt{SPEED};
+  \item displays the server's messages in an easy-to-read form, remembers the
+        current limit and warns the driver when going over it.
+\end{itemize}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners, align=center, font=\footnotesize,
+                minimum height=7mm},
+    arr/.style={-{Latex}, thick},
+    darr/.style={{Latex}-{Latex}, thick}]
+  \node[box, text width=4cm] (sel) at (6,0)
+       {\textbf{\texttt{select()} loop}\\ accept, read, timeout};
+  \node[box, text width=4cm, below=4mm of sel] (io)
+       {\texttt{line\_io}\\ line buffer / client};
+  \node[box, text width=4cm, below=4mm of io] (cmd)
+       {\texttt{commands}\\ parsing, validation,\\ client state};
+  \node[box, text width=4cm, below=4mm of cmd] (st)
+       {data: clients, streets,\\ incidents, news};
+  \node[draw, dashed, fit=(sel)(io)(cmd)(st), inner sep=3mm,
+        label=above:{\textbf{Server} (port 2728)}] (srv) {};
+  \node[box, text width=4cm, below=8mm of srv] (files)
+       {\textbf{files}\\ \texttt{streets.txt}, \texttt{weather.txt},
+        \texttt{sports.txt}, \texttt{fuel.txt}, \texttt{incidents.log}};
+
+  \node[box, text width=3.2cm] (c1) at (0,-0.3)
+       {\textbf{Client 1}\\ keyboard $\to$ commands\\ 60\,s timer $\to$ SPEED\\
+        display, warning};
+  \node[box, text width=3.2cm, below=12mm of c1] (c2) {\textbf{Client 2 \dots n}};
+
+  \draw[darr] (c1.east) -- node[above, font=\scriptsize] {TCP}
+              (c1.east -| srv.west);
+  \draw[darr] (c2.east) -- node[above, font=\scriptsize] {TCP}
+              (c2.east -| srv.west);
+  \draw[arr] (sel) -- (io);
+  \draw[arr] (io) -- (cmd);
+  \draw[darr] (cmd) -- (st);
+  \draw[darr] (st) -- (files);
+\end{tikzpicture}
+\caption{Application architecture.}
+\label{fig:architecture}
+\end{figure}
+
+\begin{figure}
+\centering
+\IfFileExists{sequence.png}
+  {\includegraphics[width=\textwidth,height=0.9\textheight,keepaspectratio]{sequence.png}}
+  {\fbox{sequence.png is missing}}
+\caption{Sequence diagram for a typical session.}
+\label{fig:sequence}
+\end{figure}
+
+Figure~\ref{fig:architecture} shows the components of the application, and
+Figure~\ref{fig:sequence}, made with sequencediagram.org~\cite{seqdiag}, shows
+the messages exchanged in a typical session with two clients.
+\section{Communication Protocol}
+
+\subsection{General Rules}
+\begin{itemize}
+  \item transport: TCP, port 2728. The client stays connected until it exits;
+  \item a message is a line of ASCII text ending with
+        \texttt{\textbackslash n}, of at most 256 characters;
+  \item fields are separated by one space. The first field is the message
+        type, in capital letters. Only the last field (the free text in
+        \texttt{NEWS} and \texttt{ERROR}) can contain spaces;
+  \item the server replies to every command with \texttt{OK} or
+        \texttt{ERROR}, except for \texttt{SPEED}, to which it replies with
+        \texttt{LIMIT};
+  \item the server can send unrequested messages (\texttt{LIMIT},
+        \texttt{INCIDENT}, \texttt{NEWS}) at any time, so the client does not
+        assume that the next line it receives is the reply to its command.
+\end{itemize}
+
+Allowed values for the fields:
+\begin{itemize}
+  \item \texttt{<user>}: no spaces, at most 32 characters, unique on the server;
+  \item \texttt{<street>}: no spaces, words joined with \texttt{-}
+        (e.g. \texttt{Bd-Independentei}); must exist in \texttt{streets.txt};
+  \item \texttt{<number>}: integer $\geq 1$;
+  \item \texttt{<kmh>}: integer between 0 and 250;
+  \item \texttt{<category>}: \texttt{weather}, \texttt{sports}, \texttt{fuel};
+  \item \texttt{<type>}: \texttt{accident}, \texttt{jam}, \texttt{roadwork},
+        \texttt{police}, \texttt{obstacle}.
+\end{itemize}
+
+\subsection{Client States}
+\begin{itemize}
+  \item \textbf{not authenticated} (right after connecting): only
+        \texttt{LOGIN} and \texttt{EXIT} are accepted; any other command gets
+        \texttt{ERROR NOT\_AUTHENTICATED}. The client receives no unrequested
+        messages;
+  \item \textbf{authenticated} (after a successful \texttt{LOGIN}): all
+        commands are accepted except \texttt{LOGIN}, which gets
+        \texttt{ERROR ALREADY\_AUTHENTICATED}.
+\end{itemize}
+
+\subsection{Client $\to$ Server Messages}
+Table~\ref{tab:client} describes the commands. Besides the errors in the table,
+any command other than \texttt{LOGIN} and \texttt{EXIT} can get
+\texttt{NOT\_AUTHENTICATED}. \texttt{SPEED} does not contain the street,
+because the server already knows it from \texttt{LOGIN} or \texttt{MOVE}.
+
+\begin{table}
+\caption{Messages sent by the client.}
+\label{tab:client}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{|>{\raggedright\arraybackslash}p{2.9cm}
+                |>{\raggedright\arraybackslash}p{4.8cm}
+                |>{\raggedright\arraybackslash}p{3.5cm}|}
+\hline
+\textbf{Message} & \textbf{What the server does} & \textbf{Errors} \\ \hline
+\texttt{LOGIN <user> <street> <number>} &
+  remembers the client; replies \texttt{OK LOGIN}, then \texttt{LIMIT} for
+  their street &
+  \texttt{FORMAT}, \texttt{USERNAME\_TAKEN}, \texttt{UNKNOWN\_STREET},
+  \texttt{ALREADY\_AUTHENTICATED} \\ \hline
+\texttt{SPEED <kmh>} &
+  sent automatically every 60\,s; saves the speed, recalculates the limit,
+  replies with \texttt{LIMIT} &
+  \texttt{FORMAT}, \texttt{INVALID\_VALUE} \\ \hline
+\texttt{MOVE <street> <number>} &
+  updates the position; replies \texttt{OK MOVE}, then \texttt{LIMIT} for the
+  new street &
+  \texttt{FORMAT}, \texttt{UNKNOWN\_STREET} \\ \hline
+\texttt{REPORT <type> <street> <number>} &
+  replies \texttt{OK REPORT}; writes to \texttt{incidents.log}; sends
+  \texttt{INCIDENT} to all authenticated clients and \texttt{LIMIT} to the
+  clients on the street, if the limit changed &
+  \texttt{FORMAT}, \texttt{INVALID\_VALUE}, \texttt{UNKNOWN\_STREET}
+  \\ \hline
+\texttt{SUBSCRIBE <category>} &
+  marks the category; replies \texttt{OK SUBSCRIBE <category>}, then the
+  latest 2 news items in the category. A repeated subscription still gets
+  \texttt{OK} &
+  \texttt{FORMAT}, \texttt{UNKNOWN\_CATEGORY} \\ \hline
+\texttt{UNSUBSCRIBE <category>} &
+  removes the category; replies \texttt{OK UNSUBSCRIBE <category>}, even if
+  the client was not subscribed &
+  \texttt{FORMAT}, \texttt{UNKNOWN\_CATEGORY} \\ \hline
+\texttt{EXIT} &
+  replies \texttt{OK EXIT}, closes the connection, removes the client. If
+  the client closes suddenly (\texttt{read()} returns 0), the server does the
+  last two steps &
+  \texttt{FORMAT} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Server $\to$ Client Messages}
+Table~\ref{tab:server} describes the server's messages, and
+Table~\ref{tab:errors} the error codes.
+
+\begin{table}
+\caption{Messages sent by the server.}
+\label{tab:server}
+\centering
+\footnotesize
+\begin{tabular}{|>{\raggedright\arraybackslash}p{3.6cm}
+                |>{\raggedright\arraybackslash}p{7.7cm}|}
+\hline
+\textbf{Message} & \textbf{When and to whom} \\ \hline
+\texttt{OK <command>} & the command succeeded (e.g. \texttt{OK LOGIN},
+  \texttt{OK SUBSCRIBE weather}) \\ \hline
+\texttt{ERROR <code> <text>} & the command failed; \texttt{<text>} is an
+  explanation for the driver \\ \hline
+\texttt{LIMIT <street> <kmh> <reason>} & \texttt{<reason>}: \texttt{normal},
+  \texttt{incident} or \texttt{jam}. Sent after \texttt{LOGIN},
+  \texttt{MOVE}, \texttt{SPEED} and, unrequested, to all clients on a street
+  when the limit on it changes \\ \hline
+\texttt{INCIDENT <type> <street> <number> <user>} & after a successful
+  \texttt{REPORT}, to all authenticated clients; \texttt{<user>} is the one
+  who reported it \\ \hline
+\texttt{NEWS <category> <text>} & only to the category's subscribers: the
+  newest news item every 2 minutes, and the latest 2 after
+  \texttt{SUBSCRIBE} \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{table}
+\caption{Error codes.}
+\label{tab:errors}
+\centering
+\footnotesize
+\begin{tabular}{|l|>{\raggedright\arraybackslash}p{6.9cm}|}
+\hline
+\textbf{Code} & \textbf{When it appears} \\ \hline
+\texttt{UNKNOWN\_COMMAND} & the first word is not a known command \\
+\texttt{FORMAT} & wrong number of fields, text instead of a number or a line
+  longer than 256 characters \\
+\texttt{INVALID\_VALUE} & speed outside the 0--250 range or unknown incident
+  type \\
+\texttt{NOT\_AUTHENTICATED} & command sent before \texttt{LOGIN} \\
+\texttt{ALREADY\_AUTHENTICATED} & \texttt{LOGIN} sent a second time \\
+\texttt{USERNAME\_TAKEN} & the name is used by another connected client \\
+\texttt{UNKNOWN\_STREET} & the street does not exist in \texttt{streets.txt} \\
+\texttt{UNKNOWN\_CATEGORY} & a category other than \texttt{weather},
+  \texttt{sports}, \texttt{fuel} \\ \hline
+\end{tabular}
+\end{table}
+
+\subsection{Speed Limit Calculation}
+Each line in \texttt{streets.txt} has the form
+\texttt{<street> <normal\_limit>}. The server applies the first rule that
+matches:
+\begin{enumerate}
+  \item there is an active incident on the street: the limit is
+        $\min(30, \mbox{normal limit})$, reason \texttt{incident};
+  \item traffic jam: at least 2 clients on the street, with an average speed
+        below 10\,km/h: the limit is $\min(20, \mbox{normal limit})$, reason
+        \texttt{jam};
+  \item otherwise: the normal limit, reason \texttt{normal}.
+\end{enumerate}
+An incident expires after 10 minutes. The limit is recalculated after
+\texttt{REPORT}, \texttt{SPEED}, \texttt{MOVE}, when an incident expires and
+when a client exits. If it changed, the server sends \texttt{LIMIT} to the
+clients on the street.
+
+\subsection{News}
+The news is read at startup from \texttt{weather.txt}, \texttt{sports.txt}
+and \texttt{fuel.txt}, one item per line. Every 2 minutes the server moves on
+to the next line in each file, as if a new news item had appeared.
+
+Figure~\ref{fig:sequence} shows an example session.
+
+\section{Usage Scenarios}
+
+In the examples, \texttt{C:} is a message sent by the client, and \texttt{S:} a
+message sent by the server.
+
+\subsection{Success Scenarios}
+
+\paragraph{1. Reporting an accident.} \texttt{ana} is driving on
+\texttt{Lapusneanu}; \texttt{bogdan} sees an accident at number 73 and reports
+it. All clients receive the incident, and those on \texttt{Lapusneanu} receive
+the lowered limit. After 10 minutes the incident expires and the limit goes
+back to normal.
+{\footnotesize
+\begin{verbatim}
+C (bogdan): REPORT accident Lapusneanu 73
+S (bogdan): OK REPORT
+S (all):    INCIDENT accident Lapusneanu 73 bogdan
+S (ana):    LIMIT Lapusneanu 30 incident
+            ... after 10 minutes ...
+S (ana):    LIMIT Lapusneanu 50 normal
+\end{verbatim}}
+
+\paragraph{2. Detecting a traffic jam.} \texttt{ana} and \texttt{bogdan} are on
+\texttt{Bd-Independentei} (normal limit 60). When their average speed drops
+below 10\,km/h, the server detects a traffic jam and notifies both clients,
+even though only \texttt{bogdan} sent the last message.
+{\footnotesize
+\begin{verbatim}
+C (ana):    SPEED 5
+S (ana):    LIMIT Bd-Independentei 60 normal
+C (bogdan): SPEED 3
+S (bogdan): LIMIT Bd-Independentei 20 jam
+S (ana):    LIMIT Bd-Independentei 20 jam
+\end{verbatim}}
+
+\paragraph{3. Subscribing to fuel prices.} A driver subscribes to the
+\texttt{fuel} category, immediately receives the latest 2 news items and then
+one every 2 minutes, until they unsubscribe.
+{\footnotesize
+\begin{verbatim}
+C: SUBSCRIBE fuel
+S: OK SUBSCRIBE fuel
+S: NEWS fuel Diesel 7.45 lei at Petrom Copou
+S: NEWS fuel Petrol 7.60 lei at OMV Pacurari
+   ... after 2 minutes ...
+S: NEWS fuel Diesel 7.39 lei at Lukoil Tatarasi
+C: UNSUBSCRIBE fuel
+S: OK UNSUBSCRIBE fuel
+\end{verbatim}}
+
+\subsection{Failure Scenarios}
+
+\paragraph{1. Username already taken.} A driver connects with the name
+\texttt{ana}, already used by another client. The connection stays open, and
+the driver can try again with another name. Until a successful \texttt{LOGIN},
+the other commands are refused.
+{\footnotesize
+\begin{verbatim}
+C: LOGIN ana Copou 3
+S: ERROR USERNAME_TAKEN this name is already in use
+C: SPEED 40
+S: ERROR NOT_AUTHENTICATED you have to log in first
+C: LOGIN ana2 Copou 3
+S: OK LOGIN
+S: LIMIT Copou 50 normal
+\end{verbatim}}
+
+\paragraph{2. Report with wrong data.} The driver reports an incident on a
+street that does not exist in \texttt{streets.txt}, then uses an unknown
+incident type. The server records nothing and sends nothing to the other
+clients.
+{\footnotesize
+\begin{verbatim}
+C: REPORT accident Missing-Street 10
+S: ERROR UNKNOWN_STREET the street does not exist
+C: REPORT flood Copou 5
+S: ERROR INVALID_VALUE unknown incident type
+\end{verbatim}}
+
+\paragraph{3. Client closing suddenly.} \texttt{bogdan}'s application closes
+suddenly (for example, the phone kills it), without \texttt{EXIT}. The
+operating system closes the TCP connection, and on the server \texttt{read()}
+returns 0: the server closes the socket, removes the client and recalculates
+the limit on the street. Only one client is left on
+\texttt{Bd-Independentei}, so the traffic jam from success scenario 2
+disappears.
+{\footnotesize
+\begin{verbatim}
+(bogdan's connection closes)
+S (ana): LIMIT Bd-Independentei 60 normal
+\end{verbatim}}
+
+\section{Conclusions}
+
+The proposed solution covers the requirements of the assignment with a single
+server process and a simple text protocol. Possible improvements:
+\begin{itemize}
+  \item \textbf{detecting signal loss}: if the car loses signal, nothing is
+        sent to the server, so \texttt{read()} does not return 0 and the server
+        does not find out. The \texttt{SPEED} message, sent every 60\,s, can be
+        used as a heartbeat: a client from which nothing has arrived for 3
+        minutes is disconnected;
+  \item \textbf{security}: an encrypted TLS connection and authentication with
+        a password, not just a name;
+  \item \textbf{incident validation}: an incident could lower the limit only
+        after several drivers confirm it, so that false reports do not count;
+  \item \textbf{real position}: GPS coordinates and road segments instead of a
+        street name typed in by hand;
+  \item \textbf{scalability}: \texttt{select()} is limited to
+        \texttt{FD\_SETSIZE} (usually 1024) descriptors and goes through all
+        descriptors on every call; \texttt{epoll}~\cite{epoll} does not have
+        these limits;
+  \item \textbf{persistence}: incidents and subscriptions saved in a database,
+        so they are not lost when the server restarts;
+  \item \textbf{real news}: taken from external services (weather, fuel
+        prices), not from text files.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{course} Computer Networks -- course and laboratory, Faculty of
+  Computer Science, Iași, \url{https://edu.info.uaic.ro/computer-networks/}
+\bibitem{rfc9293} Eddy, W. (ed.): Transmission Control Protocol (TCP).
+  RFC 9293 (2022), \url{https://datatracker.ietf.org/doc/rfc9293/}
+\bibitem{rfc768} Postel, J.: User Datagram Protocol. RFC 768 (1980),
+  \url{https://datatracker.ietf.org/doc/rfc768/}
+\bibitem{selectman} select(2) -- Linux manual page,
+  \url{https://man7.org/linux/man-pages/man2/select.2.html}
+\bibitem{wireshark} Wireshark, \url{https://www.wireshark.org/}
+\bibitem{seqdiag} sequencediagram.org, \url{https://sequencediagram.org/}
+\bibitem{epoll} epoll(7) -- Linux manual page,
+  \url{https://man7.org/linux/man-pages/man7/epoll.7.html}
+\end{thebibliography}
+
+\end{document}

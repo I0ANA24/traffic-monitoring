@@ -11,7 +11,7 @@ void line_buffer_init(struct line_buffer *buffer)
   buffer->discarding_long_line = false;
 }
 
-// scoate prima linie + '\n'
+// removes the first line + '\n'
 static void remove_through_newline(struct line_buffer *buffer, const char *newline)
 {
   size_t removed_length = (size_t)(newline - buffer->data) + 1;
@@ -20,7 +20,7 @@ static void remove_through_newline(struct line_buffer *buffer, const char *newli
   memmove(buffer->data, newline + 1, buffer->length);
 }
 
-// citim din client
+// reads from the client
 ssize_t line_buffer_read_from(struct line_buffer *buffer, int fd)
 {
   size_t free_space = LINE_BUFFER_SIZE - buffer->length;
@@ -37,23 +37,23 @@ enum line_status line_buffer_pop_line(struct line_buffer *buffer, char *line, si
   size_t line_length;
   size_t copy_length;
 
-  // suntem in mijlocul unei linii prea lungi: aruncam restul ei
+  // we are in the middle of a line that is too long: we throw away the rest of it
   if (buffer->discarding_long_line)
   {
-    if (newline == NULL) // linia continua si dupa ce avem acum in buffer
+    if (newline == NULL) // the line continues after what we have in the buffer now
     {
       buffer->length = 0;
       return LINE_INCOMPLETE;
     }
 
-    remove_through_newline(buffer, newline); // aruncam finalul liniei, cu tot cu \n
+    remove_through_newline(buffer, newline); // we throw away the end of the line, together with \n
     buffer->discarding_long_line = false;
     newline = memchr(buffer->data, '\n', buffer->length);
   }
 
   if (newline == NULL)
   {
-    if (buffer->length == LINE_BUFFER_SIZE) // buffer plin fara '\n'
+    if (buffer->length == LINE_BUFFER_SIZE) // full buffer without '\n'
     {
       buffer->length = 0;
       buffer->discarding_long_line = true;
@@ -81,15 +81,15 @@ int send_line(int fd, const char *text)
   snprintf(message, sizeof(message), "%.*s\n", MAX_LINE_LENGTH, text);
   total_length = strlen(message);
 
-  // write() poate scrie mai putin decat i-am cerut, asa ca repetam pana trimitem tot
+  // write() can write less than we asked for, so we repeat until everything is sent
   while (bytes_sent < total_length)
   {
     bytes_written = write(fd, message + bytes_sent, total_length - bytes_sent);
     if (bytes_written < 0)
     {
-      if (errno == EINTR) // intrerupt de un semnal inainte sa scrie ceva: reincercam
+      if (errno == EINTR) // interrupted by a signal before writing anything: we try again
         continue;
-      perror("[send_line] Eroare la write()");
+      perror("[send_line] Error in write()");
       return -1;
     }
     bytes_sent += (size_t)bytes_written;

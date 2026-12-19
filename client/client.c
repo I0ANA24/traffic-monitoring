@@ -16,15 +16,15 @@ int main(int argc, char *argv[])
 {
   int sd;
   fd_set read_fds;
-  struct line_buffer keyboard; // ce a scris utilizatorul si inca nu am trimis
-  struct line_buffer from_server; // ce a trimis serverul si inca nu am afisat
+  struct line_buffer keyboard; // what the user typed and we have not sent yet
+  struct line_buffer from_server; // what the server sent and we have not printed yet
   char line[LINE_BUFFER_SIZE];
   ssize_t bytes_read;
   enum line_status status;
 
   if (argc != 3)
   {
-    printf("Sintaxa: %s <adresa_server> <port>\n", argv[0]);
+    printf("Usage: %s <server_address> <port>\n", argv[0]);
     return 1;
   }
 
@@ -32,7 +32,7 @@ int main(int argc, char *argv[])
   if (sd < 0)
     return 1;
 
-  printf("[client] Conectat la server.\n");
+  printf("[client] Connected to the server.\n");
   fflush(stdout);
 
   line_buffer_init(&keyboard);
@@ -41,26 +41,26 @@ int main(int argc, char *argv[])
   while (1)
   {
     FD_ZERO(&read_fds);
-    FD_SET(0, &read_fds); // descriptorul pentru tastatura
-    FD_SET(sd, &read_fds); // socketul catre server
+    FD_SET(0, &read_fds); // the descriptor for the keyboard
+    FD_SET(sd, &read_fds); // the socket to the server
 
     if (select(sd + 1, &read_fds, NULL, NULL, NULL) < 0)
     {
-      perror("[client] Eroare la select()");
+      perror("[client] Error in select()");
       break;
     }
 
-    if (FD_ISSET(sd, &read_fds)) // serverul a trimis ceva
+    if (FD_ISSET(sd, &read_fds)) // the server sent something
     {
       bytes_read = line_buffer_read_from(&from_server, sd);
       if (bytes_read < 0)
       {
-        perror("[client] Eroare la read() de la server");
+        perror("[client] Error in read() from server");
         break;
       }
       if (bytes_read == 0)
       {
-        printf("[client] Serverul a inchis conexiunea.\n");
+        printf("[client] The server closed the connection.\n");
         fflush(stdout);
         break;
       }
@@ -75,7 +75,7 @@ int main(int argc, char *argv[])
       }
     }
 
-    if (FD_ISSET(0, &read_fds)) // utilizatorul a scris ceva
+    if (FD_ISSET(0, &read_fds)) // the user typed something
     {
       bytes_read = line_buffer_read_from(&keyboard, 0);
       if (bytes_read <= 0) 
@@ -85,7 +85,7 @@ int main(int argc, char *argv[])
       {
         if (status == LINE_TOO_LONG)
         {
-          printf("[client] Mesajul e prea lung, nu l-am trimis.\n");
+          printf("[client] The message is too long, it was not sent.\n");
           fflush(stdout);
         }
         else
@@ -105,7 +105,7 @@ static int connect_to_server(const char *ip, int port)
 
   if ((sd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
   {
-    perror("[client] Eroare la socket()");
+    perror("[client] Error in socket()");
     return -1;
   }
 
@@ -116,7 +116,7 @@ static int connect_to_server(const char *ip, int port)
 
   if (connect(sd, (struct sockaddr *)&server, sizeof(server)) == -1)
   {
-    perror("[client] Eroare la connect()");
+    perror("[client] Error in connect()");
     close(sd);
     return -1;
   }

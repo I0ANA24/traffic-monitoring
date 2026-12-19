@@ -3,9 +3,9 @@ CFLAGS = -Wall -Wextra -std=c11 -D_DEFAULT_SOURCE -Icommon
 
 all: bin/server bin/client
 
-bin/server: server/server.c server/commands.c server/commands.h common/line_io.c common/line_io.h common/protocol.h
+bin/server: server/server.c server/commands.c server/commands.h common/line_io.c common/line_io.h common/protocol.h server/sessions.c server/sessions.h
 	mkdir -p bin
-	$(CC) $(CFLAGS) server/server.c server/commands.c common/line_io.c -o bin/server
+	$(CC) $(CFLAGS) server/server.c server/commands.c server/sessions.c common/line_io.c -o bin/server
 
 bin/client: client/client.c common/line_io.c common/line_io.h common/protocol.h
 	mkdir -p bin
