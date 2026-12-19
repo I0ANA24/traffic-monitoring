@@ -17,6 +17,7 @@ static const char *incident_types[INCIDENT_TYPES_COUNT] = {"accident", "blocaj",
 static const char *categories[CATEGORIES_COUNT] = {"vreme", "sport", "peco"};
 
 static int split_words(char *line, char *words[]);
+static bool check_logged_in(int fd);
 static bool has_word_count(int fd, int word_count, int expected, const char *usage);
 static bool is_number(const char *text);
 static bool is_in_list(const char *word, const char *list[], int list_size);
@@ -51,26 +52,30 @@ void process_client_line(int fd, const char *line)
   }
   else if (strcmp(words[0], "VITEZA") == 0)
   {
-    if (has_word_count(fd, word_count, 2, "VITEZA <kmh>") &&
+    if (check_logged_in(fd) &&
+        has_word_count(fd, word_count, 2, "VITEZA <kmh>") &&
         check_speed(fd, words[1]))
       send_ok(fd, "VITEZA");
   }
   else if (strcmp(words[0], "MUTA") == 0)
   {
-    if (has_word_count(fd, word_count, 3, "MUTA <strada> <numar>") &&
+    if (check_logged_in(fd) &&
+        has_word_count(fd, word_count, 3, "MUTA <strada> <numar>") &&
         check_street_number(fd, words[2]))
       send_ok(fd, "MUTA");
   }
   else if (strcmp(words[0], "RAPORT") == 0)
   {
-    if (has_word_count(fd, word_count, 4, "RAPORT <tip> <strada> <numar>") &&
+    if (check_logged_in(fd) &&
+        has_word_count(fd, word_count, 4, "RAPORT <tip> <strada> <numar>") &&
         check_incident_type(fd, words[1]) &&
         check_street_number(fd, words[3]))
       send_ok(fd, "RAPORT");
   }
   else if (strcmp(words[0], "ABONARE") == 0)
   {
-    if (has_word_count(fd, word_count, 2, "ABONARE <categorie>") &&
+    if (check_logged_in(fd) &&
+        has_word_count(fd, word_count, 2, "ABONARE <categorie>") &&
         check_category(fd, words[1]))
     {
       snprintf(command, sizeof(command), "ABONARE %s", words[1]);
@@ -79,7 +84,8 @@ void process_client_line(int fd, const char *line)
   }
   else if (strcmp(words[0], "DEZABONARE") == 0)
   {
-    if (has_word_count(fd, word_count, 2, "DEZABONARE <categorie>") &&
+    if (check_logged_in(fd) &&
+        has_word_count(fd, word_count, 2, "DEZABONARE <categorie>") &&
         check_category(fd, words[1]))
     {
       snprintf(command, sizeof(command), "DEZABONARE %s", words[1]);
@@ -111,6 +117,15 @@ static int split_words(char *line, char *words[])
   }
 
   return count;
+}
+
+static bool check_logged_in(int fd)
+{
+  if (is_logged_in(fd))
+    return true;
+
+  send_error(fd, "NEAUTENTIFICAT", "trebuie sa te autentifici mai intai");
+  return false;
 }
 
 // verifica daca linia are exact cate cuvinte trebuie
@@ -214,7 +229,7 @@ static void send_ok(int fd, const char *command)
 
 static void login_user(int fd, char *words[])
 {
-  if (sessions[fd].logged_in)
+  if (is_logged_in(fd))
   {
     send_error(fd, "DEJA_AUTENTIFICAT", "esti deja autentificat");
     return;
@@ -226,7 +241,7 @@ static void login_user(int fd, char *words[])
     return;
   }
 
-  if (is_user_connected(words[1]))
+  if (is_username_already_in_use(words[1]))
   {
     send_error(fd, "USER_OCUPAT", "numele este deja folosit");
     return;

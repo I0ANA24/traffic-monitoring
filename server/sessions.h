@@ -23,7 +23,8 @@ extern struct session sessions[FD_SETSIZE];
 // goleste sesiunea: la conectarea si la deconectarea unui client
 void session_reset(int fd);
 
-// true daca un client autentificat are deja numele user
-bool is_user_connected(const char *user);
+bool is_logged_in(int fd);
+
+bool is_username_already_in_use(const char *user);
 
 #endif

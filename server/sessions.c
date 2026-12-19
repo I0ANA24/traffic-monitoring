@@ -10,12 +10,17 @@ void session_reset(int fd)
   line_buffer_init(&sessions[fd].incoming);
 }
 
-bool is_user_connected(const char *user)
+bool is_logged_in(int fd)
+{
+  return sessions[fd].logged_in;
+}
+
+bool is_username_already_in_use(const char *user)
 {
   int fd;
 
   for (fd = 0; fd < FD_SETSIZE; fd++)
-    if (sessions[fd].logged_in && strcmp(sessions[fd].user, user) == 0)
+    if (is_logged_in(fd) && strcmp(sessions[fd].user, user) == 0)
       return true;
 
   return false;
