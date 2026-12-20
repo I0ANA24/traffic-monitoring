@@ -17,6 +17,11 @@ bool is_logged_in(int fd)
   return sessions[fd].logged_in;
 }
 
+bool is_driver_on_street(int fd, const char *street)
+{
+  return is_logged_in(fd) && strcmp(sessions[fd].street, street) == 0;
+}
+
 bool is_username_already_in_use(const char *user)
 {
   int fd;
@@ -41,4 +46,9 @@ void session_set_location(int fd, const char *street, int number)
 {
   snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", street);
   sessions[fd].number = number;
+}
+
+void session_set_speed(int fd, int speed)
+{
+  sessions[fd].speed = speed;
 }
