@@ -37,6 +37,7 @@ static bool check_speed(int fd, const char *text);
 static bool check_incident_type(int fd, const char *type);
 static bool check_category(int fd, const char *category);
 static void send_ok(int fd, const char *command);
+static void send_incident_to_all(const char *type, const char *street, int number, const char *user);
 
 // recognizes the command by its first word and replies to the client
 void process_client_line(int fd, const char *line)
@@ -125,11 +126,31 @@ static void handle_move(int fd, char *words[], int word_count)
 
 static void handle_report(int fd, char *words[], int word_count)
 {
-  if (check_logged_in(fd) &&
-      has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") &&
-      check_incident_type(fd, words[1]) &&
-      check_location(fd, words[2], words[3]))
-    send_ok(fd, "REPORT");
+  const char *type;
+  const char *street;
+  int number;
+  int limit_kmh_before;
+  int limit_kmh_after;
+
+  if (!check_logged_in(fd) ||
+      !has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") ||
+      !check_incident_type(fd, words[1]) ||
+      !check_location(fd, words[2], words[3]))
+    return;
+
+  type = words[1];
+  street = words[2];
+  number = atoi(words[3]);
+
+  send_ok(fd, "REPORT");
+
+  limit_kmh_before = get_limit_kmh(street);
+  db_add_incident(type, street, number, sessions[fd].user);
+  limit_kmh_after = get_limit_kmh(street);
+
+  send_incident_to_all(type, street, number, sessions[fd].user);
+  if (limit_kmh_before != limit_kmh_after)
+    send_limit_to_street(street);
 }
 
 static void handle_subscribe(int fd, char *words[], int word_count)
@@ -305,6 +326,14 @@ static void send_ok(int fd, const char *command)
 
   snprintf(reply, sizeof(reply), "OK %s", command);
   send_line(fd, reply);
+}
+
+static void send_incident_to_all(const char *type, const char *street, int number, const char *user)
+{
+  char message[LINE_BUFFER_SIZE];
+
+  snprintf(message, sizeof(message), "INCIDENT %s %s %d %s", type, street, number, user);
+  send_to_all_logged_in(message);
 }
 
 // ERROR <code> <text>
