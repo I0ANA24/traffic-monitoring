@@ -129,6 +129,8 @@ static void handle_report(int fd, char *words[], int word_count)
   const char *type;
   const char *street;
   int number;
+  int limit_kmh_before;
+  int limit_kmh_after;
 
   if (!check_logged_in(fd) ||
       !has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") ||
@@ -141,8 +143,14 @@ static void handle_report(int fd, char *words[], int word_count)
   number = atoi(words[3]);
 
   send_ok(fd, "REPORT");
+
+  limit_kmh_before = get_limit_kmh(street);
   db_add_incident(type, street, number, sessions[fd].user);
+  limit_kmh_after = get_limit_kmh(street);
+
   send_incident_to_all(type, street, number, sessions[fd].user);
+  if (limit_kmh_before != limit_kmh_after)
+    send_limit_to_street(street);
 }
 
 static void handle_subscribe(int fd, char *words[], int word_count)
