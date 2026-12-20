@@ -4,6 +4,8 @@
 #include "db.h"
 
 #define DB_PATH "traffic.db"
+#define INIT_SQL_PATH "init.sql"
+#define MAX_SQL_FILE_SIZE 16384
 
 static sqlite3 *db;
 
@@ -36,6 +38,32 @@ static bool run_sql(const char *sql)
   return true;
 }
 
+static bool run_sql_file(const char *path)
+{
+  char sql_text[MAX_SQL_FILE_SIZE + 1];
+  FILE *file;
+  size_t bytes_read;
+
+  file = fopen(path, "r");
+  if (file == NULL)
+  {
+    fprintf(stderr, "[server] Cannot open %s\n", path);
+    return false;
+  }
+
+  bytes_read = fread(sql_text, 1, MAX_SQL_FILE_SIZE, file);
+  fclose(file);
+
+  if (bytes_read == MAX_SQL_FILE_SIZE)
+  {
+    fprintf(stderr, "[server] %s is larger than %d bytes\n", path, MAX_SQL_FILE_SIZE);
+    return false;
+  }
+
+  sql_text[bytes_read] = '\0';
+  return run_sql(sql_text);
+}
+
 bool db_open(void)
 {
   if (sqlite3_open(DB_PATH, &db) != SQLITE_OK)
@@ -45,6 +73,5 @@ bool db_open(void)
     return false;
   }
 
-  return run_sql(create_tables_sql);
+  return run_sql(create_tables_sql) && run_sql_file(INIT_SQL_PATH);
 }
-
