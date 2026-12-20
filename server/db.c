@@ -1,0 +1,95 @@
+#include <stdio.h>
+#include <sqlite3.h>
+
+#include "db.h"
+
+#define DB_PATH "traffic.db"
+#define INIT_SQL_PATH "init.sql"
+#define MAX_SQL_FILE_SIZE 16384
+
+static sqlite3 *db;
+
+static const char *create_tables_sql =
+    "CREATE TABLE IF NOT EXISTS streets("
+    "  name TEXT PRIMARY KEY NOT NULL,"
+    "  speed_limit INTEGER NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS incidents("
+    "  type TEXT NOT NULL,"
+    "  street TEXT NOT NULL,"
+    "  number INTEGER NOT NULL,"
+    "  user TEXT NOT NULL,"
+    "  reported_at INTEGER NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS news("
+    "  id INTEGER PRIMARY KEY,"
+    "  category TEXT NOT NULL,"
+    "  text TEXT NOT NULL);";
+
+static bool run_sql(const char *sql)
+{
+  char *error_message = NULL;
+
+  if (sqlite3_exec(db, sql, NULL, NULL, &error_message) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] SQL error: %s\n", error_message);
+    sqlite3_free(error_message);
+    return false;
+  }
+
+  return true;
+}
+
+static bool run_sql_file(const char *path)
+{
+  char sql_text[MAX_SQL_FILE_SIZE + 1];
+  FILE *file;
+  size_t bytes_read;
+
+  file = fopen(path, "r");
+  if (file == NULL)
+  {
+    fprintf(stderr, "[server] Cannot open %s\n", path);
+    return false;
+  }
+
+  bytes_read = fread(sql_text, 1, MAX_SQL_FILE_SIZE, file);
+  fclose(file);
+
+  if (bytes_read == MAX_SQL_FILE_SIZE)
+  {
+    fprintf(stderr, "[server] %s is larger than %d bytes\n", path, MAX_SQL_FILE_SIZE);
+    return false;
+  }
+
+  sql_text[bytes_read] = '\0';
+  return run_sql(sql_text);
+}
+
+bool db_open(void)
+{
+  if (sqlite3_open(DB_PATH, &db) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] Cannot open the database: %s\n", sqlite3_errmsg(db));
+    sqlite3_close(db);
+    return false;
+  }
+
+  return run_sql(create_tables_sql) && run_sql_file(INIT_SQL_PATH);
+}
+
+bool db_street_exists(const char *street)
+{
+  sqlite3_stmt *statement;
+  bool exists;
+
+  if (sqlite3_prepare_v2(db, "SELECT 1 FROM streets WHERE name = ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] SQL error: %s\n", sqlite3_errmsg(db));
+    return false;
+  }
+
+  sqlite3_bind_text(statement, 1, street, -1, SQLITE_STATIC);
+  exists = sqlite3_step(statement) == SQLITE_ROW;
+  sqlite3_finalize(statement);
+
+  return exists;
+}

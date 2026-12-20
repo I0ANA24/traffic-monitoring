@@ -13,6 +13,7 @@
 #include "line_io.h"
 #include "sessions.h"
 #include "commands.h"
+#include "db.h"
 
 #define LISTEN_BACKLOG 5
 
@@ -32,6 +33,9 @@ int main(void)
 
   // write() returns -1 if the client has closed
   signal(SIGPIPE, SIG_IGN);
+
+  if (!db_open())
+    return 1;
 
   listen_fd = create_listen_socket(SERVER_PORT);
   if (listen_fd < 0)
