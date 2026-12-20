@@ -14,6 +14,7 @@
 #include "sessions.h"
 #include "commands.h"
 #include "db.h"
+#include "speed_limit.h"
 
 #define LISTEN_BACKLOG 5
 
@@ -25,6 +26,7 @@ static int create_listen_socket(uint16_t port);
 static void accept_new_client(void);
 static void disconnect_client(int fd);
 static bool read_from_client(int fd);
+static void close_connection(int fd);
 
 int main(void)
 {
@@ -134,13 +136,31 @@ static void accept_new_client(void)
   fflush(stdout);
 }
 
-static void disconnect_client(int fd)
+static void close_connection(int fd)
 {
   printf("[server] Client %d disconnected.\n", fd);
   fflush(stdout);
   close(fd);
   FD_CLR(fd, &watched_fds);
   session_reset(fd);
+}
+
+static void disconnect_client(int fd)
+{
+  char street[MAX_STREET_NAME_LENGTH + 1];
+  int street_limit_kmh_before;
+
+  if (!is_logged_in(fd))
+  {
+    close_connection(fd);
+    return;
+  }
+
+  snprintf(street, sizeof(street), "%s", sessions[fd].street);
+  street_limit_kmh_before = get_limit_kmh(street);
+
+  close_connection(fd);
+  send_limit_to_street_if_changed(street, street_limit_kmh_before);
 }
 
 // reads what the client sent and processes each complete line
