@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <time.h>
 #include <sqlite3.h>
 
 #include "db.h"
@@ -98,4 +99,26 @@ int db_get_normal_limit(const char *street)
   sqlite3_finalize(statement);
 
   return normal_limit;
+}
+
+void db_add_incident(const char *type, const char *street, int number, const char *user)
+{
+  sqlite3_stmt *statement;
+
+  if (sqlite3_prepare_v2(db, "INSERT INTO incidents (type, street, number, user, reported_at) VALUES (?, ?, ?, ?, ?)", -1, &statement, NULL) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] SQL error: %s\n", sqlite3_errmsg(db));
+    return;
+  }
+
+  sqlite3_bind_text(statement, 1, type, -1, SQLITE_STATIC);
+  sqlite3_bind_text(statement, 2, street, -1, SQLITE_STATIC);
+  sqlite3_bind_int(statement, 3, number);
+  sqlite3_bind_text(statement, 4, user, -1, SQLITE_STATIC);
+  sqlite3_bind_int64(statement, 5, time(NULL));
+
+  if (sqlite3_step(statement) != SQLITE_DONE)
+    fprintf(stderr, "[server] SQL error: %s\n", sqlite3_errmsg(db));
+
+  sqlite3_finalize(statement);
 }

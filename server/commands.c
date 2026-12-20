@@ -132,6 +132,7 @@ static void handle_report(int fd, char *words[], int word_count)
     return;
 
   send_ok(fd, "REPORT");
+  db_add_incident(words[1], words[2], atoi(words[3]), sessions[fd].user);
 }
 
 static void handle_subscribe(int fd, char *words[], int word_count)

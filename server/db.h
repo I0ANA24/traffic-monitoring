@@ -8,5 +8,6 @@
 bool db_open(void);
 bool db_street_exists(const char *street);
 int db_get_normal_limit(const char *street);
+void db_add_incident(const char *type, const char *street, int number, const char *user);
 
 #endif
