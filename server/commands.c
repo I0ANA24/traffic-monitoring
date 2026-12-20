@@ -125,14 +125,22 @@ static void handle_move(int fd, char *words[], int word_count)
 
 static void handle_report(int fd, char *words[], int word_count)
 {
+  const char *type;
+  const char *street;
+  int number;
+
   if (!check_logged_in(fd) ||
       !has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") ||
       !check_incident_type(fd, words[1]) ||
       !check_location(fd, words[2], words[3]))
     return;
 
+  type = words[1];
+  street = words[2];
+  number = atoi(words[3]);
+
   send_ok(fd, "REPORT");
-  db_add_incident(words[1], words[2], atoi(words[3]), sessions[fd].user);
+  db_add_incident(type, street, number, sessions[fd].user);
 }
 
 static void handle_subscribe(int fd, char *words[], int word_count)
