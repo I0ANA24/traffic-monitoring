@@ -106,10 +106,16 @@ static void handle_login(int fd, char *words[], int word_count)
 
 static void handle_speed(int fd, char *words[], int word_count)
 {
-  if (check_logged_in(fd) &&
-      has_word_count(fd, word_count, 2, "SPEED <kmh>") &&
-      check_speed(fd, words[1]))
-    send_ok(fd, "SPEED");
+  int speed;
+
+  if (!check_logged_in(fd) ||
+      !has_word_count(fd, word_count, 2, "SPEED <kmh>") ||
+      !check_speed(fd, words[1]))
+    return;
+
+  speed = atoi(words[1]);
+  session_set_speed(fd, speed);
+  send_limit(fd);
 }
 
 static void handle_move(int fd, char *words[], int word_count)

@@ -42,3 +42,8 @@ void session_set_location(int fd, const char *street, int number)
   snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", street);
   sessions[fd].number = number;
 }
+
+void session_set_speed(int fd, int speed)
+{
+  sessions[fd].speed = speed;
+}
