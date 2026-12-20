@@ -5,6 +5,8 @@
 #include "sessions.h"
 #include "speed_limit.h"
 
+#define INCIDENT_SPEED_LIMIT 30
+
 struct speed_limit
 {
   int kmh;
@@ -15,9 +17,15 @@ static struct speed_limit compute_limit(const char *street)
 {
   struct speed_limit limit;
 
+  if (db_has_active_incident(street))
+  {
+    limit.kmh = INCIDENT_SPEED_LIMIT;
+    limit.reason = "incident";
+    return limit;
+  }
+
   limit.kmh = db_get_normal_limit(street);
   limit.reason = "normal";
-
   return limit;
 }
 

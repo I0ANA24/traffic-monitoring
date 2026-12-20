@@ -122,3 +122,25 @@ void db_add_incident(const char *type, const char *street, int number, const cha
 
   sqlite3_finalize(statement);
 }
+
+bool db_has_active_incident(const char *street)
+{
+  sqlite3_stmt *statement;
+  bool has_active_incident = false;
+
+  if (sqlite3_prepare_v2(db, "SELECT 1 FROM incidents WHERE street = ? AND reported_at >= ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] SQL error: %s\n", sqlite3_errmsg(db));
+    return false;
+  }
+
+  sqlite3_bind_text(statement, 1, street, -1, SQLITE_STATIC);
+  sqlite3_bind_int64(statement, 2, time(NULL) - INCIDENT_DURATION_SECONDS);
+
+  if (sqlite3_step(statement) == SQLITE_ROW)
+    has_active_incident = true;
+
+  sqlite3_finalize(statement);
+
+  return has_active_incident;
+}
