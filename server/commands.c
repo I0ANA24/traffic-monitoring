@@ -95,8 +95,7 @@ static void handle_login(int fd, char *words[], int word_count)
   }
 
   snprintf(sessions[fd].user, sizeof(sessions[fd].user), "%s", words[1]);
-  snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", words[2]);
-  sessions[fd].number = atoi(words[3]);
+  session_set_location(fd, words[2], atoi(words[3]));
   sessions[fd].logged_in = true;
 
   send_ok(fd, "LOGIN");
