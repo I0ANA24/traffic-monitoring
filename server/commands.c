@@ -8,6 +8,7 @@
 #include "db.h"
 #include "line_io.h"
 #include "sessions.h"
+#include "speed_limit.h"
 
 #define MAX_WORDS 5 // REPORT <type> <street> <number> has the most words (4)
 #define MAX_SPEED 250
@@ -99,6 +100,7 @@ static void handle_login(int fd, char *words[], int word_count)
   sessions[fd].logged_in = true;
 
   send_ok(fd, "LOGIN");
+  send_limit(fd);
 }
 
 static void handle_speed(int fd, char *words[], int word_count)
@@ -118,6 +120,7 @@ static void handle_move(int fd, char *words[], int word_count)
 
   session_set_location(fd, words[1], atoi(words[2]));
   send_ok(fd, "MOVE");
+  send_limit(fd);
 }
 
 static void handle_report(int fd, char *words[], int word_count)

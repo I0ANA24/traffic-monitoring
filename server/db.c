@@ -93,3 +93,22 @@ bool db_street_exists(const char *street)
 
   return exists;
 }
+
+int db_get_normal_limit(const char *street)
+{
+  sqlite3_stmt *statement;
+  int normal_limit = UNKNOWN_SPEED_LIMIT;
+
+  if (sqlite3_prepare_v2(db, "SELECT speed_limit FROM streets WHERE name = ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] SQL error: %s\n", sqlite3_errmsg(db));
+    return UNKNOWN_SPEED_LIMIT;
+  }
+
+  sqlite3_bind_text(statement, 1, street, -1, SQLITE_STATIC);
+  if (sqlite3_step(statement) == SQLITE_ROW)
+    normal_limit = sqlite3_column_int(statement, 0);
+  sqlite3_finalize(statement);
+
+  return normal_limit;
+}
