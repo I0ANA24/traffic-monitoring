@@ -106,16 +106,23 @@ static void handle_login(int fd, char *words[], int word_count)
 
 static void handle_speed(int fd, char *words[], int word_count)
 {
+  const char *street;
   int speed;
+  int limit_kmh_before;
 
   if (!check_logged_in(fd) ||
       !has_word_count(fd, word_count, 2, "SPEED <kmh>") ||
       !check_speed(fd, words[1]))
     return;
 
+  street = sessions[fd].street;
   speed = atoi(words[1]);
+
+  limit_kmh_before = get_limit_kmh(street);
   session_set_speed(fd, speed);
-  send_limit(fd);
+
+  if (!send_limit_to_street_if_changed(street, limit_kmh_before))
+    send_limit(fd);
 }
 
 static void handle_move(int fd, char *words[], int word_count)
@@ -136,7 +143,6 @@ static void handle_report(int fd, char *words[], int word_count)
   const char *street;
   int number;
   int limit_kmh_before;
-  int limit_kmh_after;
 
   if (!check_logged_in(fd) ||
       !has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") ||
@@ -152,11 +158,9 @@ static void handle_report(int fd, char *words[], int word_count)
 
   limit_kmh_before = get_limit_kmh(street);
   db_add_incident(type, street, number, sessions[fd].user);
-  limit_kmh_after = get_limit_kmh(street);
 
   send_incident_to_all(type, street, number, sessions[fd].user);
-  if (limit_kmh_before != limit_kmh_after)
-    send_limit_to_street(street);
+  send_limit_to_street_if_changed(street, limit_kmh_before);
 }
 
 static void handle_subscribe(int fd, char *words[], int word_count)

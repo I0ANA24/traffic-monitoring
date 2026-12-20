@@ -65,7 +65,7 @@ void send_limit(int fd)
   send_line(fd, message);
 }
 
-void send_limit_to_street(const char *street)
+static void send_limit_to_street(const char *street)
 {
   int fd;
 
@@ -77,4 +77,13 @@ void send_limit_to_street(const char *street)
 int get_limit_kmh(const char *street)
 {
   return compute_limit(street).kmh;
+}
+
+bool send_limit_to_street_if_changed(const char *street, int limit_kmh_before)
+{
+  if (get_limit_kmh(street) == limit_kmh_before)
+    return false;
+
+  send_limit_to_street(street);
+  return true;
 }
