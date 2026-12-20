@@ -8,6 +8,7 @@
 #include "db.h"
 #include "line_io.h"
 #include "sessions.h"
+#include "speed_limit.h"
 
 #define MAX_WORDS 5 // REPORT <type> <street> <number> has the most words (4)
 #define MAX_SPEED 250
@@ -95,11 +96,11 @@ static void handle_login(int fd, char *words[], int word_count)
   }
 
   snprintf(sessions[fd].user, sizeof(sessions[fd].user), "%s", words[1]);
-  snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", words[2]);
-  sessions[fd].number = atoi(words[3]);
+  session_set_location(fd, words[2], atoi(words[3]));
   sessions[fd].logged_in = true;
 
   send_ok(fd, "LOGIN");
+  send_limit(fd);
 }
 
 static void handle_speed(int fd, char *words[], int word_count)
@@ -112,10 +113,14 @@ static void handle_speed(int fd, char *words[], int word_count)
 
 static void handle_move(int fd, char *words[], int word_count)
 {
-  if (check_logged_in(fd) &&
-      has_word_count(fd, word_count, 3, "MOVE <street> <number>") &&
-      check_location(fd, words[1], words[2]))
-    send_ok(fd, "MOVE");
+  if (!check_logged_in(fd) ||
+      !has_word_count(fd, word_count, 3, "MOVE <street> <number>") ||
+      !check_location(fd, words[1], words[2]))
+    return;
+
+  session_set_location(fd, words[1], atoi(words[2]));
+  send_ok(fd, "MOVE");
+  send_limit(fd);
 }
 
 static void handle_report(int fd, char *words[], int word_count)
