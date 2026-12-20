@@ -127,14 +127,30 @@ static void handle_speed(int fd, char *words[], int word_count)
 
 static void handle_move(int fd, char *words[], int word_count)
 {
+  char old_street[MAX_STREET_NAME_LENGTH + 1];
+  const char *new_street;
+  int new_number;
+  int old_street_limit_kmh_before;
+  int new_street_limit_kmh_before;
+
   if (!check_logged_in(fd) ||
       !has_word_count(fd, word_count, 3, "MOVE <street> <number>") ||
       !check_location(fd, words[1], words[2]))
     return;
 
-  session_set_location(fd, words[1], atoi(words[2]));
+  snprintf(old_street, sizeof(old_street), "%s", sessions[fd].street);
+  new_street = words[1];
+  new_number = atoi(words[2]);
+
+  old_street_limit_kmh_before = get_limit_kmh(old_street);
+  new_street_limit_kmh_before = get_limit_kmh(new_street);
+
+  session_set_location(fd, new_street, new_number);
   send_ok(fd, "MOVE");
-  send_limit(fd);
+
+  send_limit_to_street_if_changed(old_street, old_street_limit_kmh_before);
+  if (!send_limit_to_street_if_changed(new_street, new_street_limit_kmh_before))
+    send_limit(fd);
 }
 
 static void handle_report(int fd, char *words[], int word_count)
