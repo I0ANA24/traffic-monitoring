@@ -111,10 +111,13 @@ static void handle_speed(int fd, char *words[], int word_count)
 
 static void handle_move(int fd, char *words[], int word_count)
 {
-  if (check_logged_in(fd) &&
-      has_word_count(fd, word_count, 3, "MOVE <street> <number>") &&
-      check_location(fd, words[1], words[2]))
-    send_ok(fd, "MOVE");
+  if (!check_logged_in(fd) ||
+      !has_word_count(fd, word_count, 3, "MOVE <street> <number>") ||
+      !check_location(fd, words[1], words[2]))
+    return;
+
+  session_set_location(fd, words[1], atoi(words[2]));
+  send_ok(fd, "MOVE");
 }
 
 static void handle_report(int fd, char *words[], int word_count)
