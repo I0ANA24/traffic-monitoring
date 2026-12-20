@@ -31,6 +31,7 @@ static bool is_number(const char *text);
 static bool is_in_list(const char *word, const char *list[], int list_size);
 static bool check_street_number(int fd, const char *text);
 static bool check_street(int fd, const char *street);
+static bool check_location(int fd, const char *street, const char *number_text);
 static bool check_speed(int fd, const char *text);
 static bool check_incident_type(int fd, const char *type);
 static bool check_category(int fd, const char *category);
@@ -72,8 +73,7 @@ void process_client_line(int fd, const char *line)
 static void handle_login(int fd, char *words[], int word_count)
 {
   if (!has_word_count(fd, word_count, 4, "LOGIN <user> <street> <number>") ||
-      !check_street(fd, words[2]) ||
-      !check_street_number(fd, words[3]))
+      !check_location(fd, words[2], words[3]))
     return;
 
   if (is_logged_in(fd))
@@ -114,8 +114,7 @@ static void handle_move(int fd, char *words[], int word_count)
 {
   if (check_logged_in(fd) &&
       has_word_count(fd, word_count, 3, "MOVE <street> <number>") &&
-      check_street(fd, words[1]) &&
-      check_street_number(fd, words[2]))
+      check_location(fd, words[1], words[2]))
     send_ok(fd, "MOVE");
 }
 
@@ -124,8 +123,7 @@ static void handle_report(int fd, char *words[], int word_count)
   if (check_logged_in(fd) &&
       has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") &&
       check_incident_type(fd, words[1]) &&
-      check_street(fd, words[2]) &&
-      check_street_number(fd, words[3]))
+      check_location(fd, words[2], words[3]))
     send_ok(fd, "REPORT");
 }
 
@@ -249,6 +247,11 @@ static bool check_street(int fd, const char *street)
 
   send_error(fd, "UNKNOWN_STREET", "unknown street");
   return false;
+}
+
+static bool check_location(int fd, const char *street, const char *number_text)
+{
+  return check_street(fd, street) && check_street_number(fd, number_text);
 }
 
 // the speed: number between 0 and MAX_SPEED
