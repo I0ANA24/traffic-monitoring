@@ -1,5 +1,4 @@
 #include <stdio.h>
-#include <string.h>
 
 #include "db.h"
 #include "line_io.h"
@@ -43,11 +42,10 @@ void send_limit(int fd)
 void send_limit_to_street(const char *street)
 {
   int fd;
+
   for (fd = 0; fd < FD_SETSIZE; fd++)
-  {
-    if (is_logged_in(fd) && strcmp(sessions[fd].street, street) == 0)
+    if (is_driver_on_street(fd, street))
       send_limit(fd);
-  }
 }
 
 int get_limit_kmh(const char *street)

@@ -17,6 +17,11 @@ bool is_logged_in(int fd)
   return sessions[fd].logged_in;
 }
 
+bool is_driver_on_street(int fd, const char *street)
+{
+  return is_logged_in(fd) && strcmp(sessions[fd].street, street) == 0;
+}
+
 bool is_username_already_in_use(const char *user)
 {
   int fd;

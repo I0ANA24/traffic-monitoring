@@ -27,6 +27,7 @@ extern struct session sessions[FD_SETSIZE];
 
 void session_reset(int fd);
 bool is_logged_in(int fd);
+bool is_driver_on_street(int fd, const char *street);
 bool is_username_already_in_use(const char *user);
 void session_set_location(int fd, const char *street, int number);
 void send_to_all_logged_in(const char *line);
