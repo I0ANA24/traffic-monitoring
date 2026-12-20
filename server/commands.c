@@ -125,11 +125,13 @@ static void handle_move(int fd, char *words[], int word_count)
 
 static void handle_report(int fd, char *words[], int word_count)
 {
-  if (check_logged_in(fd) &&
-      has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") &&
-      check_incident_type(fd, words[1]) &&
-      check_location(fd, words[2], words[3]))
-    send_ok(fd, "REPORT");
+  if (!check_logged_in(fd) ||
+      !has_word_count(fd, word_count, 4, "REPORT <type> <street> <number>") ||
+      !check_incident_type(fd, words[1]) ||
+      !check_location(fd, words[2], words[3]))
+    return;
+
+  send_ok(fd, "REPORT");
 }
 
 static void handle_subscribe(int fd, char *words[], int word_count)
