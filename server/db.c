@@ -75,3 +75,21 @@ bool db_open(void)
 
   return run_sql(create_tables_sql) && run_sql_file(INIT_SQL_PATH);
 }
+
+bool db_street_exists(const char *street)
+{
+  sqlite3_stmt *statement;
+  bool exists;
+
+  if (sqlite3_prepare_v2(db, "SELECT 1 FROM streets WHERE name = ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    fprintf(stderr, "[server] SQL error: %s\n", sqlite3_errmsg(db));
+    return false;
+  }
+
+  sqlite3_bind_text(statement, 1, street, -1, SQLITE_STATIC);
+  exists = sqlite3_step(statement) == SQLITE_ROW;
+  sqlite3_finalize(statement);
+
+  return exists;
+}
