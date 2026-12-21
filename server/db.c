@@ -5,25 +5,11 @@
 #include "db.h"
 
 #define DB_PATH "traffic.db"
-#define INIT_SQL_PATH "init.sql"
+#define SCHEMA_SQL_PATH "sql/schema.sql"
+#define SEED_SQL_PATH "sql/seed.sql"
 #define MAX_SQL_FILE_SIZE 16384
 
 static sqlite3 *db;
-
-static const char *create_tables_sql =
-    "CREATE TABLE IF NOT EXISTS streets("
-    "  name TEXT PRIMARY KEY NOT NULL,"
-    "  speed_limit INTEGER NOT NULL);"
-    "CREATE TABLE IF NOT EXISTS incidents("
-    "  type TEXT NOT NULL,"
-    "  street TEXT NOT NULL,"
-    "  number INTEGER NOT NULL,"
-    "  user TEXT NOT NULL,"
-    "  reported_at INTEGER NOT NULL);"
-    "CREATE TABLE IF NOT EXISTS news("
-    "  id INTEGER PRIMARY KEY,"
-    "  category TEXT NOT NULL,"
-    "  text TEXT NOT NULL);";
 
 static void print_sql_error(void)
 {
@@ -79,7 +65,7 @@ bool db_open(void)
     return false;
   }
 
-  return run_sql(create_tables_sql) && run_sql_file(INIT_SQL_PATH);
+  return run_sql_file(SCHEMA_SQL_PATH) && run_sql_file(SEED_SQL_PATH);
 }
 
 bool db_street_exists(const char *street)
