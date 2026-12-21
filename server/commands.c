@@ -8,7 +8,6 @@
 #include "db.h"
 #include "line_io.h"
 #include "messages.h"
-#include "news.h"
 #include "protocol.h"
 #include "sessions.h"
 #include "speed_limit.h"

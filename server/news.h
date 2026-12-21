@@ -2,8 +2,10 @@
 #define NEWS_H
 
 #define NEWS_INTERVAL_SECONDS (2 * 60)
+#define NO_NEWS -1
 
-void send_latest_news(int fd, int category_index);
-void send_next_news_to_subscribers(void);
+int newest_news_position(int category_index);
+int previous_news_position(int category_index);
+void advance_news(void);
 
 #endif

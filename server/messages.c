@@ -3,8 +3,12 @@
 #include "db.h"
 #include "line_io.h"
 #include "messages.h"
+#include "news.h"
+#include "protocol.h"
 #include "sessions.h"
 #include "speed_limit.h"
+
+#define MAX_NEWS_TEXT_LENGTH 200
 
 // OK <command>
 void send_ok(int fd, const char *command)
@@ -76,4 +80,47 @@ void send_limit_if_incidents_expired(time_t last_check_time, time_t now)
   for (fd = 0; fd < FD_SETSIZE; fd++)
     if (is_logged_in(fd) && db_has_incident_expired_between(sessions[fd].street, last_check_time, now))
       send_limit(fd);
+}
+
+static void send_news(int fd, int category_index, int news_position)
+{
+  char news_text[MAX_NEWS_TEXT_LENGTH + 1];
+  char message[LINE_BUFFER_SIZE];
+
+  if (!db_get_news_text(categories[category_index], news_position, news_text, sizeof(news_text)))
+    return;
+
+  snprintf(message, sizeof(message), "NEWS %s %s", categories[category_index], news_text);
+  send_line(fd, message);
+}
+
+void send_latest_news(int fd, int category_index)
+{
+  int newest_position = newest_news_position(category_index);
+  int previous_position = previous_news_position(category_index);
+
+  if (newest_position == NO_NEWS)
+    return;
+
+  if (previous_position != newest_position)
+    send_news(fd, category_index, previous_position);
+  send_news(fd, category_index, newest_position);
+}
+
+void send_newest_news_to_subscribers(void)
+{
+  int category_index;
+  int newest_position;
+  int fd;
+
+  for (category_index = 0; category_index < CATEGORIES_COUNT; category_index++)
+  {
+    newest_position = newest_news_position(category_index);
+    if (newest_position == NO_NEWS)
+      continue;
+
+    for (fd = 0; fd < FD_SETSIZE; fd++)
+      if (is_subscribed(fd, category_index))
+        send_news(fd, category_index, newest_position);
+  }
 }

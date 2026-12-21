@@ -221,7 +221,8 @@ static void handle_timer(void)
 
   if (now - last_news_rotation_time >= NEWS_INTERVAL_SECONDS)
   {
-    send_next_news_to_subscribers();
+    advance_news();
+    send_newest_news_to_subscribers();
     last_news_rotation_time = now;
   }
 }
