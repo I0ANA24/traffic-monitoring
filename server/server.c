@@ -13,7 +13,7 @@
 #include "protocol.h"
 #include "line_io.h"
 #include "sessions.h"
-#include "commands.h"
+#include "handlers.h"
 #include "messages.h"
 #include "db.h"
 #include "speed_limit.h"
