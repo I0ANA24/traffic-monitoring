@@ -22,6 +22,11 @@ bool is_driver_on_street(int fd, const char *street)
   return is_logged_in(fd) && strcmp(sessions[fd].street, street) == 0;
 }
 
+bool is_subscribed(int fd, int category_index)
+{
+  return is_logged_in(fd) && sessions[fd].subscribed[category_index];
+}
+
 bool is_username_already_in_use(const char *user)
 {
   int fd;
@@ -51,4 +56,9 @@ void session_set_location(int fd, const char *street, int number)
 void session_set_speed(int fd, int speed)
 {
   sessions[fd].speed = speed;
+}
+
+void session_set_subscribed(int fd, int category_index, bool subscribed)
+{
+  sessions[fd].subscribed[category_index] = subscribed;
 }
