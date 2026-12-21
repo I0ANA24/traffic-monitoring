@@ -146,6 +146,34 @@ bool db_has_incident_expired_between(const char *street, time_t last_check_time,
   return has_active_incident_at_moment(street, last_check_time) && !has_active_incident_at_moment(street, now);
 }
 
+int db_get_active_incidents(struct incident incidents[], int max_count)
+{
+  sqlite3_stmt *statement;
+  int count = 0;
+
+  if (sqlite3_prepare_v2(db, "SELECT type, street, number, user FROM incidents WHERE reported_at >= ? ORDER BY reported_at LIMIT ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    print_sql_error();
+    return 0;
+  }
+
+  sqlite3_bind_int64(statement, 1, time(NULL) - INCIDENT_DURATION_SECONDS);
+  sqlite3_bind_int(statement, 2, max_count);
+
+  while (count < max_count && sqlite3_step(statement) == SQLITE_ROW)
+  {
+    snprintf(incidents[count].type, sizeof(incidents[count].type), "%s", (const char *)sqlite3_column_text(statement, 0));
+    snprintf(incidents[count].street, sizeof(incidents[count].street), "%s", (const char *)sqlite3_column_text(statement, 1));
+    incidents[count].number = sqlite3_column_int(statement, 2);
+    snprintf(incidents[count].user, sizeof(incidents[count].user), "%s", (const char *)sqlite3_column_text(statement, 3));
+    count++;
+  }
+
+  sqlite3_finalize(statement);
+
+  return count;
+}
+
 int db_count_news(const char *category)
 {
   sqlite3_stmt *statement;

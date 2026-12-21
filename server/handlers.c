@@ -82,6 +82,7 @@ static void handle_login(int fd, char *words[], int word_count)
   sessions[fd].logged_in = true;
 
   send_ok(fd, "LOGIN");
+  send_active_incidents(fd);
   send_limit(fd);
 }
 
