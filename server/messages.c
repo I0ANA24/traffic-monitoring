@@ -9,6 +9,7 @@
 #include "speed_limit.h"
 
 #define MAX_NEWS_TEXT_LENGTH 200
+#define MAX_INCIDENTS_AT_LOGIN 20
 
 // OK <command>
 void send_ok(int fd, const char *command)
@@ -37,12 +38,47 @@ void send_to_all_logged_in(const char *line)
       send_line(fd, line);
 }
 
+static void format_incident(char *message, size_t message_size,
+                            const char *type, const char *street, int number, const char *user)
+{
+  snprintf(message, message_size, "INCIDENT %s %s %d %s", type, street, number, user);
+}
+
 void send_incident_to_all(const char *type, const char *street, int number, const char *user)
 {
   char message[LINE_BUFFER_SIZE];
 
-  snprintf(message, sizeof(message), "INCIDENT %s %s %d %s", type, street, number, user);
+  format_incident(message, sizeof(message), type, street, number, user);
   send_to_all_logged_in(message);
+}
+
+void send_active_incidents(int fd)
+{
+  struct incident incidents[MAX_INCIDENTS_AT_LOGIN];
+  char message[LINE_BUFFER_SIZE];
+  int incidents_count;
+  int i;
+
+  incidents_count = db_get_active_incidents(incidents, MAX_INCIDENTS_AT_LOGIN);
+
+  for (i = 0; i < incidents_count; i++)
+  {
+    format_incident(message, sizeof(message), incidents[i].type, incidents[i].street,
+                    incidents[i].number, incidents[i].user);
+    send_line(fd, message);
+  }
+}
+
+static void send_warning_if_speeding(int fd, int limit_kmh)
+{
+  char message[LINE_BUFFER_SIZE];
+  int speed = sessions[fd].speed;
+
+  if (speed == UNKNOWN_SPEED || speed <= limit_kmh)
+    return;
+
+  snprintf(message, sizeof(message), "WARNING SPEEDING %d %d", speed, limit_kmh);
+  send_line(fd, message);
 }
 
 void send_limit(int fd)
@@ -53,6 +89,8 @@ void send_limit(int fd)
 
   snprintf(message, sizeof(message), "LIMIT %s %d %s", street, limit.kmh, limit.reason);
   send_line(fd, message);
+
+  send_warning_if_speeding(fd, limit.kmh);
 }
 
 static void send_limit_to_street(const char *street)
