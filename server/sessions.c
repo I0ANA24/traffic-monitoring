@@ -52,3 +52,8 @@ void session_set_speed(int fd, int speed)
 {
   sessions[fd].speed = speed;
 }
+
+void session_set_subscribed(int fd, int category_index, bool subscribed)
+{
+  sessions[fd].subscribed[category_index] = subscribed;
+}
