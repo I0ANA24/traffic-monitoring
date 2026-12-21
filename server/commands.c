@@ -8,15 +8,11 @@
 #include "db.h"
 #include "line_io.h"
 #include "news.h"
+#include "protocol.h"
 #include "sessions.h"
 #include "speed_limit.h"
 
 #define MAX_WORDS 5 // REPORT <type> <street> <number> has the most words (4)
-#define MAX_SPEED 250
-#define INCIDENT_TYPES_COUNT 5
-#define NOT_IN_LIST -1
-
-static const char *incident_types[INCIDENT_TYPES_COUNT] = {"accident", "jam", "roadwork", "police", "obstacle"};
 
 static void handle_login(int fd, char *words[], int word_count);
 static void handle_speed(int fd, char *words[], int word_count);
@@ -30,9 +26,6 @@ static int split_words(char *line, char *words[]);
 static bool check_logged_in(int fd);
 static bool has_word_count(int fd, int word_count, int expected, const char *usage);
 static bool is_number(const char *text);
-static int index_in_list(const char *word, const char *list[], int list_size);
-static bool is_in_list(const char *word, const char *list[], int list_size);
-static int category_index(const char *category);
 static bool check_street_number(int fd, const char *text);
 static bool check_street(int fd, const char *street);
 static bool check_location(int fd, const char *street, const char *number_text);
@@ -194,7 +187,7 @@ static void handle_subscribe(int fd, char *words[], int word_count)
     return;
 
   category = words[1];
-  category_position = category_index(category);
+  category_position = find_category_index(category);
   session_set_subscribed(fd, category_position, true);
 
   snprintf(command, sizeof(command), "SUBSCRIBE %s", category);
@@ -213,7 +206,7 @@ static void handle_unsubscribe(int fd, char *words[], int word_count)
     return;
 
   category = words[1];
-  session_set_subscribed(fd, category_index(category), false);
+  session_set_subscribed(fd, find_category_index(category), false);
 
   snprintf(command, sizeof(command), "UNSUBSCRIBE %s", category);
   send_ok(fd, command);
@@ -284,27 +277,6 @@ static bool is_number(const char *text)
   return true;
 }
 
-static int index_in_list(const char *word, const char *list[], int list_size)
-{
-  int i;
-
-  for (i = 0; i < list_size; i++)
-    if (strcmp(word, list[i]) == 0)
-      return i;
-
-  return NOT_IN_LIST;
-}
-
-static bool is_in_list(const char *word, const char *list[], int list_size)
-{
-  return index_in_list(word, list, list_size) != NOT_IN_LIST;
-}
-
-static int category_index(const char *category)
-{
-  return index_in_list(category, categories, CATEGORIES_COUNT);
-}
-
 // the street number: integer >= 1
 static bool check_street_number(int fd, const char *text)
 {
@@ -352,7 +324,7 @@ static bool check_speed(int fd, const char *text)
 
 static bool check_incident_type(int fd, const char *type)
 {
-  if (is_in_list(type, incident_types, INCIDENT_TYPES_COUNT))
+  if (is_incident_type(type))
     return true;
 
   send_error(fd, "INVALID_VALUE", "unknown incident type");
@@ -361,7 +333,7 @@ static bool check_incident_type(int fd, const char *type)
 
 static bool check_category(int fd, const char *category)
 {
-  if (is_in_list(category, categories, CATEGORIES_COUNT))
+  if (is_category(category))
     return true;
 
   send_error(fd, "UNKNOWN_CATEGORY", "the categories are weather, sports, fuel");

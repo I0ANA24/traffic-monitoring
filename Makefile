@@ -1,15 +1,20 @@
 CC = gcc
 CFLAGS = -Wall -Wextra -std=c11 -D_DEFAULT_SOURCE -Icommon
 
+SERVER_SOURCES = $(wildcard server/*.c)
+CLIENT_SOURCES = $(wildcard client/*.c)
+COMMON_SOURCES = $(wildcard common/*.c)
+HEADERS = $(wildcard server/*.h common/*.h)
+
 all: bin/server bin/client
 
-bin/server: server/server.c server/commands.c server/commands.h common/line_io.c common/line_io.h common/protocol.h server/sessions.c server/sessions.h server/db.c server/db.h server/speed_limit.c server/speed_limit.h server/news.c server/news.h
+bin/server: $(SERVER_SOURCES) $(COMMON_SOURCES) $(HEADERS)
 	mkdir -p bin
-	$(CC) $(CFLAGS) server/server.c server/commands.c server/sessions.c server/db.c server/speed_limit.c server/news.c common/line_io.c -o bin/server -lsqlite3
+	$(CC) $(CFLAGS) $(SERVER_SOURCES) $(COMMON_SOURCES) -o bin/server -lsqlite3
 
-bin/client: client/client.c common/line_io.c common/line_io.h common/protocol.h
+bin/client: $(CLIENT_SOURCES) $(COMMON_SOURCES) $(HEADERS)
 	mkdir -p bin
-	$(CC) $(CFLAGS) client/client.c common/line_io.c -o bin/client
+	$(CC) $(CFLAGS) $(CLIENT_SOURCES) $(COMMON_SOURCES) -o bin/client
 
 clean:
 	rm -f bin/server bin/client

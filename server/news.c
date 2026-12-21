@@ -3,11 +3,10 @@
 #include "db.h"
 #include "line_io.h"
 #include "news.h"
+#include "protocol.h"
 #include "sessions.h"
 
 #define MAX_NEWS_TEXT_LENGTH 200
-
-const char *categories[CATEGORIES_COUNT] = {"weather", "sports", "fuel"};
 
 static int current_news_position[CATEGORIES_COUNT] = {1, 1, 1};
 

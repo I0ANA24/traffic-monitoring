@@ -1,6 +1,5 @@
 #ifndef SESSIONS_H
 #define SESSIONS_H
-#define MAX_USERNAME_LENGTH 32
 #define MAX_STREET_NAME_LENGTH 100
 #define UNKNOWN_SPEED -1
 
