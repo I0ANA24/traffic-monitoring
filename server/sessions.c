@@ -38,6 +38,12 @@ bool is_username_already_in_use(const char *user)
   return false;
 }
 
+bool has_old_speed(int fd, time_t now)
+{
+  return is_logged_in(fd) && sessions[fd].speed != UNKNOWN_SPEED &&
+         now - sessions[fd].last_speed_time >= SPEED_EXPIRY_SECONDS;
+}
+
 void session_set_location(int fd, const char *street, int number)
 {
   snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", street);
@@ -47,6 +53,12 @@ void session_set_location(int fd, const char *street, int number)
 void session_set_speed(int fd, int speed)
 {
   sessions[fd].speed = speed;
+  sessions[fd].last_speed_time = time(NULL);
+}
+
+void session_forget_speed(int fd)
+{
+  sessions[fd].speed = UNKNOWN_SPEED;
 }
 
 void session_set_subscribed(int fd, int category_index, bool subscribed)

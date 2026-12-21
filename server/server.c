@@ -33,6 +33,7 @@ static void accept_new_client(void);
 static void disconnect_client(int fd);
 static bool read_from_client(int fd);
 static void close_connection(int fd);
+static void forget_old_speeds(time_t now);
 static void handle_timer(void);
 
 int main(void)
@@ -209,6 +210,25 @@ static bool read_from_client(int fd)
   return true;
 }
 
+static void forget_old_speeds(time_t now)
+{
+  int fd;
+  int street_limit_kmh_before;
+
+  for (fd = 0; fd <= max_fd; fd++)
+  {
+    if (!has_old_speed(fd, now))
+      continue;
+
+    printf("[server] Client %d has not sent its speed for too long, it is now unknown.\n", fd);
+    fflush(stdout);
+
+    street_limit_kmh_before = get_limit_kmh(sessions[fd].street);
+    session_forget_speed(fd);
+    send_limit_to_street_if_changed(sessions[fd].street, street_limit_kmh_before);
+  }
+}
+
 static void handle_timer(void)
 {
   time_t now = time(NULL);
@@ -217,6 +237,7 @@ static void handle_timer(void)
     return;
 
   send_limit_if_incidents_expired(last_check_time, now);
+  forget_old_speeds(now);
   last_check_time = now;
 
   if (now - last_news_rotation_time >= NEWS_INTERVAL_SECONDS)
