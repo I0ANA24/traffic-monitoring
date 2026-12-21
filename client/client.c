@@ -3,14 +3,21 @@
 #include <sys/select.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "line_io.h"
+#include "protocol.h"
+
+#define SELECT_TIMEOUT_SECONDS 1
+#define DEFAULT_SPEED 50
 
 static int connect_to_server(const char *ip, int port);
+static void send_speed_automatically(int sd, int speed);
 
 int main(int argc, char *argv[])
 {
@@ -21,6 +28,10 @@ int main(int argc, char *argv[])
   char line[LINE_BUFFER_SIZE];
   ssize_t bytes_read;
   enum line_status status;
+  struct timeval select_timeout;
+  bool logged_in = false;
+  int current_speed = DEFAULT_SPEED;
+  time_t next_speed_update_time = 0;
 
   if (argc != 3)
   {
@@ -43,8 +54,10 @@ int main(int argc, char *argv[])
     FD_ZERO(&read_fds);
     FD_SET(0, &read_fds); // the descriptor for the keyboard
     FD_SET(sd, &read_fds); // the socket to the server
+    select_timeout.tv_sec = SELECT_TIMEOUT_SECONDS;
+    select_timeout.tv_usec = 0;
 
-    if (select(sd + 1, &read_fds, NULL, NULL, NULL) < 0)
+    if (select(sd + 1, &read_fds, NULL, NULL, &select_timeout) < 0)
     {
       perror("[client] Error in select()");
       break;
@@ -71,6 +84,12 @@ int main(int argc, char *argv[])
         {
           printf("[server] %s\n", line);
           fflush(stdout);
+
+          if (strcmp(line, "OK LOGIN") == 0)
+          {
+            logged_in = true;
+            next_speed_update_time = time(NULL);
+          }
         }
       }
     }
@@ -91,6 +110,12 @@ int main(int argc, char *argv[])
         else
           send_line(sd, line);
       }
+    }
+
+    if (logged_in && time(NULL) >= next_speed_update_time)
+    {
+      send_speed_automatically(sd, current_speed);
+      next_speed_update_time = time(NULL) + SPEED_UPDATE_INTERVAL_SECONDS;
     }
   }
 
@@ -122,4 +147,15 @@ static int connect_to_server(const char *ip, int port)
   }
 
   return sd;
+}
+
+static void send_speed_automatically(int sd, int speed)
+{
+  char message[LINE_BUFFER_SIZE];
+
+  snprintf(message, sizeof(message), "SPEED %d", speed);
+  send_line(sd, message);
+
+  printf("[client] Sent automatically: %s\n", message);
+  fflush(stdout);
 }
