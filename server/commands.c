@@ -7,6 +7,7 @@
 #include "commands.h"
 #include "db.h"
 #include "line_io.h"
+#include "messages.h"
 #include "news.h"
 #include "protocol.h"
 #include "sessions.h"
@@ -32,8 +33,6 @@ static bool check_location(int fd, const char *street, const char *number_text);
 static bool check_speed(int fd, const char *text);
 static bool check_incident_type(int fd, const char *type);
 static bool check_category(int fd, const char *category);
-static void send_ok(int fd, const char *command);
-static void send_incident_to_all(const char *type, const char *street, int number, const char *user);
 
 // recognizes the command by its first word and replies to the client
 void process_client_line(int fd, const char *line)
@@ -338,30 +337,4 @@ static bool check_category(int fd, const char *category)
 
   send_error(fd, "UNKNOWN_CATEGORY", "the categories are weather, sports, fuel");
   return false;
-}
-
-// OK <command>
-static void send_ok(int fd, const char *command)
-{
-  char reply[LINE_BUFFER_SIZE];
-
-  snprintf(reply, sizeof(reply), "OK %s", command);
-  send_line(fd, reply);
-}
-
-static void send_incident_to_all(const char *type, const char *street, int number, const char *user)
-{
-  char message[LINE_BUFFER_SIZE];
-
-  snprintf(message, sizeof(message), "INCIDENT %s %s %d %s", type, street, number, user);
-  send_to_all_logged_in(message);
-}
-
-// ERROR <code> <text>
-void send_error(int fd, const char *code, const char *text)
-{
-  char reply[LINE_BUFFER_SIZE];
-
-  snprintf(reply, sizeof(reply), "ERROR %s %s", code, text);
-  send_line(fd, reply);
 }

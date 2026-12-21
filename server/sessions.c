@@ -38,15 +38,6 @@ bool is_username_already_in_use(const char *user)
   return false;
 }
 
-void send_to_all_logged_in(const char *line)
-{
-  int fd;
-
-  for (fd = 0; fd < FD_SETSIZE; fd++)
-    if (is_logged_in(fd))
-      send_line(fd, line);
-}
-
 void session_set_location(int fd, const char *street, int number)
 {
   snprintf(sessions[fd].street, sizeof(sessions[fd].street), "%s", street);
