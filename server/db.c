@@ -128,7 +128,7 @@ void db_add_incident(const char *type, const char *street, int number, const cha
   sqlite3_finalize(statement);
 }
 
-bool db_has_active_incident(const char *street)
+static bool has_active_incident_at_moment(const char *street, time_t moment)
 {
   sqlite3_stmt *statement;
   bool has_active_incident = false;
@@ -140,7 +140,7 @@ bool db_has_active_incident(const char *street)
   }
 
   sqlite3_bind_text(statement, 1, street, -1, SQLITE_STATIC);
-  sqlite3_bind_int64(statement, 2, time(NULL) - INCIDENT_DURATION_SECONDS);
+  sqlite3_bind_int64(statement, 2, moment - INCIDENT_DURATION_SECONDS);
 
   if (sqlite3_step(statement) == SQLITE_ROW)
     has_active_incident = true;
@@ -148,4 +148,14 @@ bool db_has_active_incident(const char *street)
   sqlite3_finalize(statement);
 
   return has_active_incident;
+}
+
+bool db_has_active_incident(const char *street)
+{
+  return has_active_incident_at_moment(street, time(NULL));
+}
+
+bool db_has_incident_expired_between(const char *street, time_t last_check_time, time_t now)
+{
+  return has_active_incident_at_moment(street, last_check_time) && !has_active_incident_at_moment(street, now);
 }

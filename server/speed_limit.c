@@ -87,3 +87,12 @@ bool send_limit_to_street_if_changed(const char *street, int limit_kmh_before)
   send_limit_to_street(street);
   return true;
 }
+
+void send_limit_if_incidents_expired(time_t last_check_time, time_t now)
+{
+  int fd;
+
+  for (fd = 0; fd < FD_SETSIZE; fd++)
+    if (is_logged_in(fd) && db_has_incident_expired_between(sessions[fd].street, last_check_time, now))
+      send_limit(fd);
+}

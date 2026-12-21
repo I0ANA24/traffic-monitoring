@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "protocol.h"
@@ -17,21 +18,25 @@
 #include "speed_limit.h"
 
 #define LISTEN_BACKLOG 5
+#define SELECT_TIMEOUT_SECONDS 1
 
 static int listen_fd;
 static fd_set watched_fds;
 static int max_fd;
+static time_t last_check_time;
 
 static int create_listen_socket(uint16_t port);
 static void accept_new_client(void);
 static void disconnect_client(int fd);
 static bool read_from_client(int fd);
 static void close_connection(int fd);
+static void handle_timer(void);
 
 int main(void)
 {
   fd_set ready_fds;
   int fd;
+  struct timeval select_timeout;
 
   // write() returns -1 if the client has closed
   signal(SIGPIPE, SIG_IGN);
@@ -49,12 +54,15 @@ int main(void)
 
   printf("[server] Waiting on port %d...\n", SERVER_PORT);
   fflush(stdout);
+  last_check_time = time(NULL);
 
   while (true)
   {
     ready_fds = watched_fds; // copy for select()
+    select_timeout.tv_sec = SELECT_TIMEOUT_SECONDS;
+    select_timeout.tv_usec = 0;
 
-    if (select(max_fd + 1, &ready_fds, NULL, NULL, NULL) < 0)
+    if (select(max_fd + 1, &ready_fds, NULL, NULL, &select_timeout) < 0)
     {
       perror("[server] Error in select()");
       return 1;
@@ -71,6 +79,8 @@ int main(void)
           disconnect_client(fd);
       }
     }
+
+    handle_timer();
   }
 }
 
@@ -193,4 +203,15 @@ static bool read_from_client(int fd)
   }
 
   return true;
+}
+
+static void handle_timer(void)
+{
+  time_t now = time(NULL);
+
+  if (now == last_check_time)
+    return;
+
+  send_limit_if_incidents_expired(last_check_time, now);
+  last_check_time = now;
 }
