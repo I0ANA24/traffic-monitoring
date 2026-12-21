@@ -7,6 +7,7 @@
 #include "commands.h"
 #include "db.h"
 #include "line_io.h"
+#include "news.h"
 #include "sessions.h"
 #include "speed_limit.h"
 
@@ -16,7 +17,6 @@
 #define NOT_IN_LIST -1
 
 static const char *incident_types[INCIDENT_TYPES_COUNT] = {"accident", "jam", "roadwork", "police", "obstacle"};
-static const char *categories[CATEGORIES_COUNT] = {"weather", "sports", "fuel"};
 
 static void handle_login(int fd, char *words[], int word_count);
 static void handle_speed(int fd, char *words[], int word_count);
@@ -185,6 +185,7 @@ static void handle_report(int fd, char *words[], int word_count)
 static void handle_subscribe(int fd, char *words[], int word_count)
 {
   const char *category;
+  int category_position;
   char command[LINE_BUFFER_SIZE];
 
   if (!check_logged_in(fd) ||
@@ -193,10 +194,12 @@ static void handle_subscribe(int fd, char *words[], int word_count)
     return;
 
   category = words[1];
-  session_set_subscribed(fd, category_index(category), true);
+  category_position = category_index(category);
+  session_set_subscribed(fd, category_position, true);
 
   snprintf(command, sizeof(command), "SUBSCRIBE %s", category);
   send_ok(fd, command);
+  send_latest_news(fd, category_position);
 }
 
 static void handle_unsubscribe(int fd, char *words[], int word_count)

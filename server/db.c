@@ -159,3 +159,47 @@ bool db_has_incident_expired_between(const char *street, time_t last_check_time,
 {
   return has_active_incident_at_moment(street, last_check_time) && !has_active_incident_at_moment(street, now);
 }
+
+int db_count_news(const char *category)
+{
+  sqlite3_stmt *statement;
+  int news_count = 0;
+
+  if (sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM news WHERE category = ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    print_sql_error();
+    return 0;
+  }
+
+  sqlite3_bind_text(statement, 1, category, -1, SQLITE_STATIC);
+  if (sqlite3_step(statement) == SQLITE_ROW)
+    news_count = sqlite3_column_int(statement, 0);
+  sqlite3_finalize(statement);
+
+  return news_count;
+}
+
+bool db_get_news_text(const char *category, int news_position, char *text, size_t text_size)
+{
+  sqlite3_stmt *statement;
+  bool found = false;
+
+  if (sqlite3_prepare_v2(db, "SELECT text FROM news WHERE category = ? ORDER BY id LIMIT 1 OFFSET ?", -1, &statement, NULL) != SQLITE_OK)
+  {
+    print_sql_error();
+    return false;
+  }
+
+  sqlite3_bind_text(statement, 1, category, -1, SQLITE_STATIC);
+  sqlite3_bind_int(statement, 2, news_position);
+
+  if (sqlite3_step(statement) == SQLITE_ROW)
+  {
+    snprintf(text, text_size, "%s", (const char *)sqlite3_column_text(statement, 0));
+    found = true;
+  }
+
+  sqlite3_finalize(statement);
+
+  return found;
+}
