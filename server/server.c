@@ -13,7 +13,8 @@
 #include "protocol.h"
 #include "line_io.h"
 #include "sessions.h"
-#include "commands.h"
+#include "handlers.h"
+#include "messages.h"
 #include "db.h"
 #include "speed_limit.h"
 #include "news.h"
@@ -220,7 +221,8 @@ static void handle_timer(void)
 
   if (now - last_news_rotation_time >= NEWS_INTERVAL_SECONDS)
   {
-    send_next_news_to_subscribers();
+    advance_news();
+    send_newest_news_to_subscribers();
     last_news_rotation_time = now;
   }
 }

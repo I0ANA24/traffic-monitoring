@@ -1,13 +1,11 @@
 #ifndef NEWS_H
 #define NEWS_H
 
-#include "protocol.h"
-
 #define NEWS_INTERVAL_SECONDS (2 * 60)
+#define NO_NEWS -1
 
-extern const char *categories[CATEGORIES_COUNT];
-
-void send_latest_news(int fd, int category_index);
-void send_next_news_to_subscribers(void);
+int newest_news_position(int category_index);
+int previous_news_position(int category_index);
+void advance_news(void);
 
 #endif
