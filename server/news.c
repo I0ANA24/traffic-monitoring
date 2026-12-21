@@ -3,6 +3,7 @@
 #include "db.h"
 #include "line_io.h"
 #include "news.h"
+#include "sessions.h"
 
 #define MAX_NEWS_TEXT_LENGTH 200
 
@@ -37,4 +38,24 @@ void send_latest_news(int fd, int category_index)
   if (previous_position != newest_position)
     send_news(fd, category_index, previous_position);
   send_news(fd, category_index, newest_position);
+}
+
+void send_next_news_to_subscribers(void)
+{
+  int category_index;
+  int news_count;
+  int fd;
+
+  for (category_index = 0; category_index < CATEGORIES_COUNT; category_index++)
+  {
+    news_count = db_count_news(categories[category_index]);
+    if (news_count == 0)
+      continue;
+
+    current_news_position[category_index] = (current_news_position[category_index] + 1) % news_count;
+
+    for (fd = 0; fd < FD_SETSIZE; fd++)
+      if (is_subscribed(fd, category_index))
+        send_news(fd, category_index, current_news_position[category_index]);
+  }
 }

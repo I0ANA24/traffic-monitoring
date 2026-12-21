@@ -16,6 +16,7 @@
 #include "commands.h"
 #include "db.h"
 #include "speed_limit.h"
+#include "news.h"
 
 #define LISTEN_BACKLOG 5
 #define SELECT_TIMEOUT_SECONDS 1
@@ -24,6 +25,7 @@ static int listen_fd;
 static fd_set watched_fds;
 static int max_fd;
 static time_t last_check_time;
+static time_t last_news_rotation_time;
 
 static int create_listen_socket(uint16_t port);
 static void accept_new_client(void);
@@ -55,6 +57,7 @@ int main(void)
   printf("[server] Waiting on port %d...\n", SERVER_PORT);
   fflush(stdout);
   last_check_time = time(NULL);
+  last_news_rotation_time = last_check_time;
 
   while (true)
   {
@@ -214,4 +217,10 @@ static void handle_timer(void)
 
   send_limit_if_incidents_expired(last_check_time, now);
   last_check_time = now;
+
+  if (now - last_news_rotation_time >= NEWS_INTERVAL_SECONDS)
+  {
+    send_next_news_to_subscribers();
+    last_news_rotation_time = now;
+  }
 }
