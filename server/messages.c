@@ -45,6 +45,18 @@ void send_incident_to_all(const char *type, const char *street, int number, cons
   send_to_all_logged_in(message);
 }
 
+static void send_warning_if_speeding(int fd, int limit_kmh)
+{
+  char message[LINE_BUFFER_SIZE];
+  int speed = sessions[fd].speed;
+
+  if (speed == UNKNOWN_SPEED || speed <= limit_kmh)
+    return;
+
+  snprintf(message, sizeof(message), "WARNING SPEEDING %d %d", speed, limit_kmh);
+  send_line(fd, message);
+}
+
 void send_limit(int fd)
 {
   char message[LINE_BUFFER_SIZE];
@@ -53,6 +65,8 @@ void send_limit(int fd)
 
   snprintf(message, sizeof(message), "LIMIT %s %d %s", street, limit.kmh, limit.reason);
   send_line(fd, message);
+
+  send_warning_if_speeding(fd, limit.kmh);
 }
 
 static void send_limit_to_street(const char *street)
