@@ -2,6 +2,7 @@
 #define DB_H
 
 #include <stdbool.h>
+#include <time.h>
 
 #define UNKNOWN_SPEED_LIMIT -1
 #define INCIDENT_DURATION_SECONDS (10 * 60)
@@ -11,5 +12,6 @@ bool db_street_exists(const char *street);
 int db_get_normal_limit(const char *street);
 void db_add_incident(const char *type, const char *street, int number, const char *user);
 bool db_has_active_incident(const char *street);
+bool db_has_incident_expired_between(const char *street, time_t last_check_time, time_t now);
 
 #endif
